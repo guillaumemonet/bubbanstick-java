@@ -76,6 +76,10 @@ public final class GameEmulator {
         });
         cpu.hook(0x8470, c -> { });          // BOB display: done in Java
         ram.write32(0x7ee0, 0);              // keyboard buffer empty (code 0x3AE4)
+        if (level.name().startsWith("stage")) { // $7EF8: stage index 0-4 (set by 0x39B0 / 0x3D2C);
+            // read by Stix (0xC4E8: the stage 3 balloon keeps it planted) and others
+            ram.write16(0x7ef8, Integer.parseInt(level.name().substring(5)) - 1);
+        }
         bubba.game.Ports.install(cpu);       // routines already ported to Java
         bubba.game.Ports.installNatives(cpu, level); // the level's own routines ported so far
         ram.write16(0x3b2c, 0x4e71);         // VBL waits of the main loop -> nop

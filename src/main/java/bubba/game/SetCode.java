@@ -294,6 +294,18 @@ final class SetCode {
                     s2Callback(c);
                 });
                 add(m, 0x1302e, SetCode::s2Bounce);
+                add(m, 0x15f40, c -> { // protection: script a4 - 1 unless the checksum matches
+                    GameMemory g = c.mem;
+                    c.a[0] = g.read32(0x1113a);
+                    boolean ok = g.read32(c.a[0] + 0x4098) == 0x38891291;
+                    c.d[0] = sw(c.d[0], ok ? 0 : 0xffff); // sne + ext.w
+                    c.a[4] += (short) c.d[0];
+                });
+                add(m, 0x144e6, SetCode::s2NewDirection);
+                add(m, 0x14440, c -> { // vx = +$44, vy = -2
+                    c.mem.write16(c.a[5] + 0x28, c.mem.read16(c.a[5] + 0x44));
+                    c.mem.write16(c.a[5] + 0x2c, 0xfffe);
+                });
             }
             case "3" -> {
                 add(m, 0x12cf0, SetCode::s3Check);
@@ -642,6 +654,32 @@ final class SetCode {
         m.write8(a[2], 3);
         a[0] = m.read32(0x108ea);
         Calls.call(c, a[0]);
+    }
+
+    /**
+     * Stage 2, $144E6: after $15F06, a new direction from +$44 (bits 1-3, 12 and 14 folded to 4
+     * and 6) other than the last one (+$46); +$44 = its speed word from the table $14514.
+     */
+    static void s2NewDirection(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d;
+        Calls.call(c, 0x15f06);
+        for (int guard = 0; ; guard++) { // the original loops while the direction is the same
+            d[0] = sw(d[0], m.read16(c.a[5] + 0x44));
+            d[1] = sw(d[1], d[0]);
+            int w = d[0] & 0xffff;
+            d[0] = sw(d[0], (w >>> 5) | (w << 11));
+            d[0] ^= 0xff;
+            d[1] = sw(d[1], d[1] & 0xe);
+            if ((short) d[1] >= 0xc) {
+                d[1] = sw(d[1], d[1] - 8);
+            }
+            if ((d[1] & 0xffff) != m.read16(c.a[5] + 0x46) || guard > 1000) {
+                break;
+            }
+        }
+        m.write16(c.a[5] + 0x46, d[1]);
+        m.write16(c.a[5] + 0x44, m.read16(0x14514 + (short) d[1]));
     }
 
     /** $1323E: sound $51 at the object a0's particle position (a fake object built on the stack). */

@@ -92,8 +92,21 @@ public final class GameMemory {
         return (read16(addr) << 16) | read16(addr + 2);
     }
 
+    /** The blitter, for the screens whose code uses it directly (null: custom chip writes ignored). */
+    private Blitter blitter;
+
+    public void enableBlitter() {
+        if (blitter == null) {
+            blitter = new Blitter(this);
+        }
+    }
+
     public void write8(int addr, int v) {
         addr &= 0xffffff;
+        if (blitter != null && (addr & 0xfffe00) == 0xdff000) {
+            blitter.write8(addr & 0x1ff, v);
+            return;
+        }
         if (mapped(addr)) {
             if (WATCH != null && WATCH.get(addr) && ram[addr] != (byte) v) {
                 report(addr, ram[addr] & 0xff, v);

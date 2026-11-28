@@ -68,7 +68,7 @@ public final class OptionsScene implements Scene {
                     game.scenes().set(new TitleScene());
                 } else {
                     game.music().stop();
-                    game.scenes().set(new LevelScene(1));
+                    game.scenes().set(new MapScene(1)); // the map comes before stage 1 too
                 }
             }
             return;

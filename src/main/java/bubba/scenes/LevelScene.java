@@ -51,7 +51,7 @@ public final class LevelScene implements Scene {
         this(stage, 3, 6, null);
     }
 
-    private LevelScene(int stage, int lives, int energy, byte[] score) {
+    LevelScene(int stage, int lives, int energy, byte[] score) {
         this.stage = stage;
         this.startLives = lives;
         this.startEnergy = energy;
@@ -105,7 +105,7 @@ public final class LevelScene implements Scene {
             return;
         }
         if (input.pressed(Button.NEXT)) {
-            game.scenes().set(new LevelScene(stage % 5 + 1));
+            game.scenes().set(new MapScene(stage % 5 + 1));
             return;
         }
         if (input.pressed(Button.DEBUG)) {
@@ -154,7 +154,8 @@ public final class LevelScene implements Scene {
             } else if (emu.ram.read8(0x108e9) != 0) {
                 game.scenes().set(new EndingScene()); // code 0x3F82: the end of the game
             } else {
-                game.scenes().set(new LevelScene(stage % 5 + 1, emu.lives(), emu.energy(), emu.score()));
+                // the map, then the next stage (stage loop 0x3970: map 0x532 before each stage)
+                game.scenes().set(new MapScene(stage % 5 + 1, emu.lives(), emu.energy(), emu.score()));
             }
         }
     }

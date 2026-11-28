@@ -166,15 +166,93 @@ public final class LevelScene implements Scene {
         Shape clip = g.getClip();
         g.clipRect(VIEW_X, VIEW_Y, VIEW_W, VIEW_H);
         g.translate(VIEW_X, VIEW_Y);
+        // the copper switches the colours at the water line: the scene above it with the colours
+        // of the copper list, the scene under it with the underwater ones (playfield, BOBs and
+        // Bubba alike); the status bar keeps its own colours
+        int water = Math.min(emu.waterLine(), VIEW_H);
+        if (water != 0) {
+            Shape window = g.getClip();
+            if (water > 0) {
+                g.clipRect(0, 0, VIEW_W, water);
+            }
+            drawScene(g, emu.palette(), emu.spritePalette(), false);
+            g.setClip(window);
+        }
+        if (water >= 0 && water < VIEW_H) {
+            drawUnderwater(g, water);
+        }
+        GameMemory m = emu.ram;
+        statusBar.draw(g, m, 8);
+        if (debug) {
+            drawDebug(g, m, emu.viewX() - SCREEN_DX, emu.bobY());
+        }
+        g.translate(-VIEW_X, -VIEW_Y);
+        g.setClip(clip);
+        if (failure != null) {
+            g.setColor(Color.RED);
+            g.drawString(failure, 4, 250);
+        }
+    }
+
+    /**
+     * The swell of the water copper (tables 0x8C4A / 0x8C8A, built by 0x8C02, chosen per line by
+     * 0x8AA2): on a 32-line cycle, each line of the bitplanes is shifted by BPLCON1 (pixels) and
+     * shows, by its modulo, a line up to 4 lines higher. The cycle turns once per frame. Hardware
+     * sprites (Bubba) are not affected.
+     */
+    private static final int[] SWELL_X = {0, 0, -1, -1, -1, -1, -2, -2, -2, -2, -2, -2, -1, -1, -1, -1,
+            0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1};
+    private static final int[] SWELL_Y = {0, 0, 0, 0, 0, 0, -1, -2, -3, -3, -4, -4, -4, -3, -2, -1,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    private final java.awt.image.BufferedImage waterBuffer =
+            new java.awt.image.BufferedImage(VIEW_W, VIEW_H, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+
+    /** The scene under the water line: underwater colours, swell on the playfield, then Bubba. */
+    private void drawUnderwater(Graphics2D g, int water) {
+        int[] pal = emu.waterPalette();
+        Graphics2D wg = waterBuffer.createGraphics();
+        drawScene(wg, pal, null, true);
+        wg.dispose();
+        Shape window = g.getClip();
+        g.clipRect(0, water, VIEW_W, VIEW_H - water);
+        g.setColor(new Color(pal[0]));
+        g.fillRect(0, water, VIEW_W, VIEW_H - water);
+        int phase = emu.viewY() - emu.ram.read16(0x10b0a);
+        for (int y = water; y < VIEW_H; y++) {
+            int k = (y + phase) & 31;
+            int sy = Math.max(0, y + SWELL_Y[k]), dx = -SWELL_X[k];
+            g.drawImage(waterBuffer, dx, y, VIEW_W + dx, y + 1, 0, sy, VIEW_W, sy + 1, null);
+        }
+        drawHero(g, emu.waterSpritePalette());
+        g.setClip(window);
+    }
+
+    private void drawHero(Graphics2D g, int[] heroPal) {
+        GameMemory m = emu.ram;
+        int h = GameEmulator.HERO;
+        heroSprites.draw(g, m.read16(h + 0x50), (short) m.read16(h + 2) - (emu.camX() - SCREEN_DX),
+                (short) m.read16(h + 6) - emu.camY(), (byte) m.read8(h + 0x55) < 0, heroPal);
+    }
+
+    /**
+     * Sky, parallax, map, BOBs, Stix, foreground and Bubba with the given colours ({@code pal} =
+     * COLOR00-15, {@code heroPal} = sprite colours, null = no Bubba); under the water the
+     * background is COLOR00.
+     */
+    private void drawScene(Graphics2D g, int[] pal, int[] heroPal, boolean underwater) {
         // playfield (map, BOBs): origin from the scroll routine 0x4BFC; hero sprite: camera
         int cx = emu.viewX() - SCREEN_DX, cy = emu.viewY();
-        int[] pal = emu.palette(); // COLOR00-15 of the copper list: fades, stage 5 boss
         level.setPalette(pal);
         sprites.setPalette(pal);
-        level.drawSky(g, VIEW_W, VIEW_H, emu.skyColours());
-        if (parallax != null) {
-            parallax.setColors(emu.hillColours());
-            parallax.draw(g, cx, VIEW_W, emu.camX());
+        if (underwater) {
+            g.setColor(new Color(pal[0]));
+            g.fillRect(0, 0, VIEW_W, VIEW_H);
+        } else {
+            level.drawSky(g, VIEW_W, VIEW_H, emu.skyColours());
+            if (parallax != null) {
+                parallax.setColors(emu.hillColours());
+                parallax.draw(g, cx, VIEW_W, emu.camX());
+            }
         }
         level.draw(g, cx, cy, VIEW_W, VIEW_H, emu::blockAt);
         GameMemory m = emu.ram;
@@ -191,21 +269,11 @@ public final class LevelScene implements Scene {
         if (foreground != null) {
             foreground.draw(g, emu.camX(), emu.camY(), VIEW_W, !aFront, true);
         }
-        int h = GameEmulator.HERO;
-        heroSprites.draw(g, m.read16(h + 0x50), (short) m.read16(h + 2) - (emu.camX() - SCREEN_DX),
-                (short) m.read16(h + 6) - emu.camY(), (byte) m.read8(h + 0x55) < 0, emu.spritePalette());
+        if (heroPal != null) {
+            drawHero(g, heroPal);
+        }
         if (aFront) {
             foreground.draw(g, emu.camX(), emu.camY(), VIEW_W, true, false);
-        }
-        statusBar.draw(g, m, 8);
-        if (debug) {
-            drawDebug(g, m, cx, emu.bobY());
-        }
-        g.translate(-VIEW_X, -VIEW_Y);
-        g.setClip(clip);
-        if (failure != null) {
-            g.setColor(Color.RED);
-            g.drawString(failure, 4, 250);
         }
     }
 

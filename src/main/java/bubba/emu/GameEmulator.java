@@ -132,6 +132,16 @@ public final class GameEmulator {
         for (int i = 0; i < 16; i++) {
             ram.write16(0x8182 + 2 * i, ram.read16(0x81a2 + 2 * i));
         }
+        // underwater palettes (code 0x66E8, before COLOR00 is cleared) and their copper moves
+        // (code 0x6920): COLOR01-15 at $61D92, sprite COLOR17-31 at $61D46, COLOR00 at $61D86
+        ram.write16(0x8162, ((info[0x12] & 0xff) << 8) | (info[0x13] & 0xff));
+        bubba.game.Water.palettes(ram);
+        ram.write16(0x8162, 0);
+        for (int i = 0; i < 15; i++) {
+            ram.write16(WATER_COLOURS + 4 * i, ram.read16(0x8224 + 2 * i));
+            ram.write16(WATER_SPRITE_COLOURS + 4 * i, ram.read16(0x8204 + 2 * i));
+        }
+        ram.write16(WATER_BACKGROUND, ram.read16(0x8222));
         // sprite colours: COLOR17-31 of the copper list from $8184 (code 0x3A54), and COLOR21-23
         // of the status bar's copper moves (code 0x671E): Bubba and the bar fade with the screen
         for (int i = 0; i < 15; i++) {
@@ -220,6 +230,39 @@ public final class GameEmulator {
         return p;
     }
 
+    /** Copper moves of the colours under the water (in the fade list $9966). */
+    private static final int WATER_COLOURS = 0x61d92, WATER_SPRITE_COLOURS = 0x61d46, WATER_BACKGROUND = 0x61d86;
+
+    /**
+     * Window line where the water starts (code 0x505E: the copper switches the colours at
+     * display line $2F + $10A5E - scroll y + 16), or -1 when the level has none.
+     */
+    public int waterLine() {
+        if (!bubba.game.Water.present(ram)) {
+            return -1;
+        }
+        return Math.max(0, (short) ram.read16(0x10a5e) - viewY() + 15);
+    }
+
+    /** COLOR00-15 under the water (0xRRGGBB). */
+    public int[] waterPalette() {
+        int[] p = new int[16];
+        p[0] = rgb(ram.read16(WATER_BACKGROUND));
+        for (int i = 1; i < 16; i++) {
+            p[i] = rgb(ram.read16(WATER_COLOURS + 4 * (i - 1)));
+        }
+        return p;
+    }
+
+    /** Hero sprite colours 1-15 under the water (0xRRGGBB). */
+    public int[] waterSpritePalette() {
+        int[] p = new int[16];
+        for (int i = 1; i < 16; i++) {
+            p[i] = rgb(ram.read16(WATER_SPRITE_COLOURS + 4 * (i - 1)));
+        }
+        return p;
+    }
+
     /** Boot code 0x61AC: the hero frame table $1C174 gets its data pointers relocated (+$1D36A). */
     private void relocateHeroFrames() {
         int table = 0x1c174, a2 = table;
@@ -298,6 +341,10 @@ public final class GameEmulator {
         ended = !go;
         bubba.game.Fades.vbl(ram); // two VBLs per logic frame (the interrupt's palette fades)
         bubba.game.Fades.vbl(ram);
+        if (!paused()) { // the display interrupt moves the water at every VBL, not in the pause
+            bubba.game.Water.vbl(ram);
+            bubba.game.Water.vbl(ram);
+        }
         return go;
     }
 

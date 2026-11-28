@@ -76,19 +76,37 @@ public final class PalettedImage {
         return h;
     }
 
-    /** The picture in {@code palette} (16 colours 0xRRGGBB), rebuilt only when it changed. */
+    /** A second picture, for a second palette used in the same frame (above / under the water). */
+    private BufferedImage cache2;
+    private int[] cachePalette2;
+
+    /**
+     * The picture in {@code palette} (16 colours 0xRRGGBB), rebuilt only when it changed. Two
+     * palettes are kept, so a frame drawn with two of them does not rebuild the pictures.
+     */
     public BufferedImage image(int[] palette) {
-        if (cache == null || !Arrays.equals(cachePalette, palette)) {
-            if (cache == null) {
-                cache = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-            }
-            int[] out = ((DataBufferInt) cache.getRaster().getDataBuffer()).getData();
-            for (int i = 0; i < px.length; i++) {
-                int v = px[i];
-                out[i] = v == 0 ? 0 : 0xff000000 | palette[v];
-            }
-            cachePalette = palette.clone();
+        if (cache != null && Arrays.equals(cachePalette, palette)) {
+            return cache;
         }
+        if (cache2 != null && Arrays.equals(cachePalette2, palette)) {
+            BufferedImage img = cache2; // most recent first
+            int[] p = cachePalette2;
+            cache2 = cache;
+            cachePalette2 = cachePalette;
+            cache = img;
+            cachePalette = p;
+            return cache;
+        }
+        BufferedImage img = cache2 != null ? cache2 : new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        int[] out = ((DataBufferInt) img.getRaster().getDataBuffer()).getData();
+        for (int i = 0; i < px.length; i++) {
+            int v = px[i];
+            out[i] = v == 0 ? 0 : 0xff000000 | palette[v];
+        }
+        cache2 = cache;
+        cachePalette2 = cachePalette;
+        cache = img;
+        cachePalette = palette.clone();
         return cache;
     }
 }

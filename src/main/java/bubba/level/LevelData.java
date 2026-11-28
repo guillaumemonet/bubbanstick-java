@@ -42,6 +42,9 @@ public final class LevelData {
     private final int[] hillColors = new int[32];
 
     /** Colour of each of the 32 lines of the parallax hills (ARGB). */
+    /** Lines of the copper sky at the top of the window (code 0x9DDC). */
+    public static final int SKY_LINES = 30;
+
     public int[] hillColors() {
         return hillColors.clone();
     }
@@ -103,15 +106,17 @@ public final class LevelData {
         }
         Json.object(col.get("profile_of_block")).forEach((k, v) -> profileOfBlock.put(Integer.parseInt(k), Json.integer(v)));
 
-        // copper sky (code 0x9DDC): info+$52 = 63 colours. The first 31 are COLOR00 for the first
-        // 31 lines of the window (the background then keeps the last one); the next 32 are
-        // COLOR29 of the 32 lines of the parallax hills just below ($605DA + $AC per line)
+        // copper sky (code 0x9DDC): info+$52 = 63 colours. The loop runs 31 times but the last
+        // turn reads no colour: the first 30 are COLOR00 of the first 30 lines of the window
+        // (each line ends with COLOR00 = $8162, black: the background below is black); the next
+        // 32 are COLOR29 of the 32 lines of the parallax hills just below ($605DA + $AC per
+        // line); the last one is not used
         List<Object> sky = Json.array(Json.object(doc.get("sky")).get("colors"));
         for (int line = 0; line < skyLines.length; line++) {
-            skyLines[line] = Color.decode("#" + expand((String) sky.get(Math.min(line, 30))));
+            skyLines[line] = line < SKY_LINES ? Color.decode("#" + expand((String) sky.get(line))) : Color.BLACK;
         }
         for (int i = 0; i < 32; i++) {
-            hillColors[i] = Color.decode("#" + expand((String) sky.get(31 + i))).getRGB();
+            hillColors[i] = Color.decode("#" + expand((String) sky.get(SKY_LINES + i))).getRGB();
         }
 
         // objects (mtrg*.trg) and their classes (set*.bin)
@@ -284,16 +289,17 @@ public final class LevelData {
     }
 
     /**
-     * Copper sky with the colours of the moment: {@code lines} = COLOR00 of the first 31 lines
-     * (0xRRGGBB), the last one kept below.
+     * Copper sky with the colours of the moment: {@code lines} = COLOR00 of the first lines
+     * (0xRRGGBB); below them the background is {@code background} (each sky line of the copper
+     * ends with COLOR00 = $8162, which stays set for the lines below).
      */
-    public void drawSky(Graphics2D g, int viewW, int viewH, int[] lines) {
+    public void drawSky(Graphics2D g, int viewW, int viewH, int[] lines, int background) {
         int y = 0;
-        for (; y < viewH && y < lines.length - 1; y++) {
+        for (; y < viewH && y < lines.length; y++) {
             g.setColor(new Color(lines[y]));
             g.fillRect(0, y, viewW, 1);
         }
-        g.setColor(new Color(lines[lines.length - 1]));
+        g.setColor(new Color(background));
         g.fillRect(0, y, viewW, viewH - y);
     }
 

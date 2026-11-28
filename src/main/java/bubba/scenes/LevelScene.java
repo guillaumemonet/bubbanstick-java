@@ -248,7 +248,7 @@ public final class LevelScene implements Scene {
             g.setColor(new Color(pal[0]));
             g.fillRect(0, 0, VIEW_W, VIEW_H);
         } else {
-            level.drawSky(g, VIEW_W, VIEW_H, emu.skyColours());
+            level.drawSky(g, VIEW_W, VIEW_H, emu.skyColours(), pal[0]);
             if (parallax != null) {
                 parallax.setColors(emu.hillColours());
                 parallax.draw(g, cx, VIEW_W, emu.camX());

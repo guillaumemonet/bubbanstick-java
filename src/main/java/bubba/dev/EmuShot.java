@@ -84,7 +84,7 @@ public final class EmuShot {
         int cx = emu.viewX() + 3, cy = emu.viewY();
         level.setPalette(emu.palette());
         sprites.setPalette(emu.palette());
-        level.drawSky(g, 284, 208, emu.skyColours());
+        level.drawSky(g, 284, 208, emu.skyColours(), emu.palette()[0]);
         try {
             new bubba.level.Parallax(new Assets(java.nio.file.Paths.get(System.getProperty("bubba.assets", "../assets"))), level)
                     .draw(g, cx, 284, emu.camX());

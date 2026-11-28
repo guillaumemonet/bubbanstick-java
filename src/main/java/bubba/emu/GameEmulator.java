@@ -153,7 +153,7 @@ public final class GameEmulator {
                 ram.write16(a + 4 * k, c);
             }
         }
-        // the sky (31 lines) and hill colours (32 lines) of info+$52, and the end of the fade
+        // the sky (30 lines) and hill colours (32 lines) of info+$52, and the end of the fade
         // lists (code 0x9DDC): the original points them into its copper sky; here they point to
         // these 63 words, which the renderer reads. No water copper: the entry $9996 points to
         // the dummy word $9DDA, as when the level has no water.
@@ -163,9 +163,9 @@ public final class GameEmulator {
         ram.write32(0x9996, 0x9dda);
         ram.write32(0x999a, 0);
         ram.write32(0x99fe, SKY);
-        ram.write16(0x9a02, 30);
+        ram.write16(0x9a02, SKY_LINES - 1);
         ram.write16(0x9a04, 2);
-        ram.write32(0x9a06, SKY + 62);
+        ram.write32(0x9a06, SKY + 2 * SKY_LINES);
         ram.write16(0x9a0a, 31);
         ram.write16(0x9a0c, 2);
         ram.write32(0x9a0e, 0);
@@ -187,10 +187,12 @@ public final class GameEmulator {
         return ((c >> 8 & 15) * 17) << 16 | ((c >> 4 & 15) * 17) << 8 | (c & 15) * 17;
     }
 
-    /** COLOR00 of the 31 sky lines (0xRRGGBB). */
+    private static final int SKY_LINES = bubba.level.LevelData.SKY_LINES;
+
+    /** COLOR00 of the 30 sky lines (0xRRGGBB). */
     public int[] skyColours() {
-        int[] p = new int[31];
-        for (int i = 0; i < 31; i++) {
+        int[] p = new int[SKY_LINES];
+        for (int i = 0; i < SKY_LINES; i++) {
             p[i] = rgb(ram.read16(SKY + 2 * i));
         }
         return p;
@@ -200,7 +202,7 @@ public final class GameEmulator {
     public int[] hillColours() {
         int[] p = new int[32];
         for (int i = 0; i < 32; i++) {
-            p[i] = 0xff000000 | rgb(ram.read16(SKY + 62 + 2 * i));
+            p[i] = 0xff000000 | rgb(ram.read16(SKY + 2 * SKY_LINES + 2 * i));
         }
         return p;
     }

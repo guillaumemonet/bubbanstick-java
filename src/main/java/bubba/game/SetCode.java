@@ -310,6 +310,8 @@ final class SetCode {
                     s4Bubbles(c);
                 });
                 add(m, 0x1323e, SetCode::s4Bubbles);
+                add(m, 0x131c6, SetCode::s4Surface);
+                add(m, 0x12614, SetCode::s4UnderBlock);
             }
             case "6" -> {
                 add(m, 0x12622, c -> {
@@ -644,12 +646,84 @@ final class SetCode {
 
     /** $1323E: sound $51 at the object a0's particle position (a fake object built on the stack). */
     static void s4Bubbles(M68k c) {
+        c.d[0] = 0x51;
+        c.d[1] = 0;
+        c.d[2] = 0xffffffe0;
+        s4Sound(c);
+    }
+
+    /**
+     * $131C6: a particle a0 near the water line $10A5E. Above it (+$3C more than 8 lines over):
+     * once (+$42), sound $51. Within 4 lines: a splash (frames $1328A, +$40 = -4, speeds
+     * cleared, sound $43); otherwise +$40 = 0. Then script $146E2.
+     */
+    static void s4Surface(M68k c) {
         GameMemory m = c.mem;
         int[] d = c.d, a = c.a;
-        d[0] = 0x51;
-        d[1] = 0;
-        d[2] = 0xffffffe0;
-        // $14F80
+        d[0] = sw(d[0], m.read16(0x10a5e) - m.read16(a[0] + 0x3c) + 8);
+        if ((short) d[0] < 0) {
+            if (m.read8(a[0] + 0x42) != 0) {
+                return;
+            }
+            m.write8(a[0] + 0x42, 0xff);
+            d[0] = 0x51;
+            d[1] = 0x64;
+            d[2] = 0;
+            s4Sound(c); // bra.w $14F7E
+            return;
+        }
+        d[0] = sw(d[0], d[0] - 4);
+        if ((short) d[0] > 0) {
+            m.write16(a[0] + 0x40, 0);
+        } else {
+            a[1] = 0x1328a;
+            m.write16(a[0] + 0xc, m.read16(a[1]));
+            a[1] += 2;
+            m.write32(a[0] + 6, a[1]);
+            m.write16(a[0] + 0xa, 1);
+            m.write16(a[0] + 0x40, 0xfffc);
+            for (int f = 0x18; f <= 0x24; f += 4) {
+                m.write32(a[0] + f, 0);
+            }
+            d[0] = 0x43;
+            d[1] = 0;
+            d[2] = 0;
+            s4Sound(c); // bsr.w $14F7E
+        }
+        a[1] = 0x146e2;
+        m.write32(a[0] + 0x14, a[1]);
+        m.write32(a[0] + 2, 0);
+    }
+
+    /**
+     * $12614: unless already set, +$6C of the object a5 = $FF when the map cell under its
+     * position has one of the attribute bits $31 (tables $10888 / $10890, as the game reads them).
+     */
+    static void s4UnderBlock(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        if (m.read8(a[5] + 0x6c) != 0) {
+            return;
+        }
+        a[0] = m.read32(0x10888);
+        d[1] = sw(d[1], (short) m.read16(a[5] + 6) >> 4);
+        d[1] = (d[1] & 0xffff) * m.read16(0x10a48); // mulu.w
+        d[2] = sw(d[2], (short) m.read16(a[5] + 2) >> 4);
+        d[2] = sw(d[2], d[2] * 2);
+        d[1] = sw(d[1], d[1] + d[2]);
+        d[1] = sw(d[1], m.read16(a[0] + d[1]));
+        a[0] = m.read32(0x10890);
+        d[2] = 0x31 & m.read16(a[0] + d[1]);
+        m.write8(a[5] + 0x6c, d[2] != 0 ? 0xff : 0);
+    }
+
+    /**
+     * $14F7E / $14F80: sound d0 (d1, d2 as the game's sound call takes them) at the particle a0's
+     * position (+$38 / +$3C), through a fake object built on the stack (a5).
+     */
+    private static void s4Sound(M68k c) {
+        GameMemory m = c.mem;
+        int[] a = c.a;
         a[7] -= 8;
         m.write32(a[7], a[0]);
         m.write32(a[7] + 4, a[5]);

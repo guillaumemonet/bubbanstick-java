@@ -45,7 +45,7 @@ public final class ParallaxObjects {
     public ParallaxObjects(Assets assets, LevelData level) {
         byte[] info = level.info();
         byte[] shapes = assets.bytes("levels/" + level.name() + "_mplxobj.bin");
-        int[][] colors = spriteColors(info);
+        int[][][] colors = lineColors(info);
         int[] hill = level.hillColors();
         int[] freeLine = new int[8];
         int a1 = u16(info, 0xdc), a0 = 0;
@@ -165,7 +165,7 @@ public final class ParallaxObjects {
         }
     }
 
-    private static BufferedImage column(byte[] d, int at, int h, int y0, int ch, int[][] colors, int[] hill) {
+    private static BufferedImage column(byte[] d, int at, int h, int y0, int ch, int[][][] colors, int[] hill) {
         if (ch < 0) {
             return null;
         }
@@ -181,7 +181,7 @@ public final class ParallaxObjects {
             for (int x = 0; x < 16; x++) {
                 int v = (a >> (15 - x) & 1) | (b >> (15 - x) & 1) << 1;
                 if (v != 0) {
-                    int rgb = colors[ch / 2][v - 1];
+                    int rgb = colors[Math.max(0, Math.min(LINES - 1, line))][ch / 2][v - 1];
                     if (ch / 2 == 3 && v == 1 && line >= HILLS_FIRST && line < HILLS_END) {
                         rgb = hill[line - HILLS_FIRST]; // COLOR29 is rewritten on these lines
                     }
@@ -192,14 +192,44 @@ public final class ParallaxObjects {
         return img;
     }
 
-    /** info+$32: colours 17-19, 21-23, 25-27, 29-31 (code 0x66F2). */
-    private static int[][] spriteColors(byte[] info) {
+    /** Display lines covered by {@link #lineColors}. */
+    private static final int LINES = 0x140;
+    /** Lines of the copper sky (code 0x9DDC), from display line $30. */
+    private static final int SKY_FIRST = 0x30, SKY_COUNT = 30;
+
+    /**
+     * Sprite colours 17-19, 21-23, 25-27, 29-31 of every display line: info+$32 (code 0x66F2),
+     * then the copper moves of the level's table at info+[$DA] (records: line, count, then
+     * register / value pairs; line $FFFF = end). The sky builder 0x9DDC inserts at most one
+     * record per sky line, at the first line not before the record's own, so the moves apply
+     * from that line on (level 1: the sky creatures' gradient, then their colours below it).
+     */
+    private static int[][][] lineColors(byte[] info) {
         int[][] c = new int[4][3];
         for (int k = 0; k < 12; k++) {
-            int v = u16(info, 0x32 + 2 * k);
-            c[k / 3][k % 3] = 0xff000000 | ((v >> 8 & 15) * 0x110000) | ((v >> 4 & 15) * 0x1100) | ((v & 15) * 0x11);
+            c[k / 3][k % 3] = argb(u16(info, 0x32 + 2 * k));
         }
-        return c;
+        int[][][] out = new int[LINES][][];
+        int rec = u16(info, 0xda);
+        for (int line = 0; line < LINES; line++) {
+            boolean sky = line >= SKY_FIRST && line < SKY_FIRST + SKY_COUNT;
+            if (sky && rec + 3 < info.length && u16(info, rec) != 0xffff && line >= u16(info, rec)) {
+                int n = u16(info, rec + 2);
+                for (int j = 0; j < n; j++) {
+                    int reg = u16(info, rec + 4 + 4 * j), colour = reg - 0x1a2 >> 1; // 0 = COLOR17
+                    if (reg >= 0x1a2 && reg <= 0x1be && (colour & 3) != 3) {
+                        c[colour >> 2][colour & 3] = argb(u16(info, rec + 6 + 4 * j));
+                    }
+                }
+                rec += 4 + 4 * n;
+            }
+            out[line] = new int[][]{c[0].clone(), c[1].clone(), c[2].clone(), c[3].clone()};
+        }
+        return out;
+    }
+
+    private static int argb(int v) {
+        return 0xff000000 | ((v >> 8 & 15) * 0x110000) | ((v >> 4 & 15) * 0x1100) | ((v & 15) * 0x11);
     }
 
     private static int u16(byte[] b, int o) {

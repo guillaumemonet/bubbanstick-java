@@ -92,6 +92,10 @@ public final class GameEmulator {
             ram.write8(INFO + i, info[i]);
         }
         ram.write32(0x8142, INFO);
+        // boot (code 0x61D0): bit-reverse table at $573A (h-flips: the map's arrow, hero halves)
+        for (int i = 0; i < 256; i++) {
+            ram.write8(0x573a + i, Integer.reverse(i) >>> 24);
+        }
         // buffers allocated at boot (code 0x6060..0x6186), placed in spare memory
         ram.write32(0x8282, 0xd0002);        // two screens
         ram.write32(0x8286, 0xe0002);

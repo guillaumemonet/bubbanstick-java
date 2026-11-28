@@ -50,9 +50,24 @@ public final class MapProbe {
                 break;
             }
             frame++;
+            GameMemory.frame = frame;
             if (shots.contains(frame)) {
                 ImageIO.write(display.render(0x6321c, 0), "png", new File(out, String.format("map_%04d.png", frame)));
                 if (Boolean.getBoolean("sprites")) {
+                    System.out.println("frame " + frame + " sprite lines shown " + java.util.Arrays.toString(display.shownLines));
+                    int nz = 0;
+                    for (int a = 0x8557e; a < 0x86d7e; a += 2) {
+                        nz += m.read16(a) != 0 ? 1 : 0;
+                    }
+                    System.out.println("arrow source words non-zero: " + nz + " / " + (0x86d7e - 0x8557e) / 2);
+                    System.out.printf("$1088C = %08X%n", m.read32(0x1088c));
+                    for (int start = 0; start < 0xa29e; start += 0x1000) {
+                        int n = 0;
+                        for (int a = start; a < Math.min(0xa29e, start + 0x1000); a++) {
+                            n += m.read8(0x80000 + a) != 0 ? 1 : 0;
+                        }
+                        System.out.printf("0x%x %d%n", start, n);
+                    }
                     for (int s = 0; s < 8; s++) {
                         // SPRxPT moves at the top of the list (low word, then high word)
                         int pt = m.read16(0x63242 + 8 * s) << 16 | m.read16(0x6323e + 8 * s);
@@ -60,6 +75,15 @@ public final class MapProbe {
                         for (int k = 0; k < 6; k++) {
                             System.out.printf(" %04X", m.read16(pt + 2 * k));
                         }
+                        int lines = 0;
+                        int first = ((m.read16(pt + 2) >> 8) | (m.read16(pt + 2) & 2) << 7)
+                                - ((m.read16(pt) >> 8) | (m.read16(pt + 2) & 4) << 6);
+                        for (int k = 0; k < Math.max(0, first); k++) {
+                            if (m.read32(pt + 4 + 4 * k) != 0) {
+                                lines++;
+                            }
+                        }
+                        System.out.printf(" | %d non-empty data lines", lines);
                         System.out.println();
                     }
                 }

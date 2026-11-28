@@ -36,6 +36,10 @@ public final class AmigaDisplay {
     private final int[] sprA = new int[8], sprB = new int[8];
     private final int[] sprState = new int[8]; // 0 read POS/CTL, 1 waiting VSTART, 2 displaying
     private final boolean[] sprShown = new boolean[8];
+    /** Dev: -Dbubba.noSprites=true hides the sprites. */
+    private static final boolean NO_SPRITES = Boolean.getBoolean("bubba.noSprites");
+    /** Dev: lines of sprite data fetched by DMA in the last frame, per channel. */
+    public final int[] shownLines = new int[8];
 
     public AmigaDisplay(GameMemory m) {
         this.m = m;
@@ -103,6 +107,7 @@ public final class AmigaDisplay {
         java.util.Arrays.fill(sprState, 0);
         java.util.Arrays.fill(sprPtr, 0);
         java.util.Arrays.fill(sprShown, false);
+        java.util.Arrays.fill(shownLines, 0);
         java.util.Arrays.fill(sprPos, 0);
         java.util.Arrays.fill(sprCtl, 0);
         List<Event> events = copper(list, cop2);
@@ -230,6 +235,7 @@ public final class AmigaDisplay {
                 sprB[s] = m.read16(sprPtr[s] + 2);
                 sprPtr[s] += 4;
                 sprShown[s] = true;
+                shownLines[s]++;
             }
         }
     }
@@ -264,7 +270,7 @@ public final class AmigaDisplay {
             pf1 = pf2 = single = 0;
         }
         int spr = 0, pair = 8;
-        for (int s = 0; s < 8 && spr == 0; s++) {
+        for (int s = 0; s < 8 && spr == 0 && !NO_SPRITES; s++) {
             if (!sprShown[s]) {
                 continue;
             }

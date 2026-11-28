@@ -7,6 +7,8 @@ package bubba.cpu;
  */
 public final class Blitter {
 
+    /** Dev: -Dbubba.blitLog=true prints every blit. */
+    private static final boolean LOG = Boolean.getBoolean("bubba.blitLog");
     private final GameMemory m;
     /** Custom registers $DFF000-$DFF1FF (bytes, as written). */
     private final byte[] regs = new byte[0x200];
@@ -60,6 +62,10 @@ public final class Blitter {
             bmod = -bmod;
             cmod = -cmod;
             dmod = -dmod;
+        }
+        if (LOG) {
+            System.out.printf("blit con %04X %04X size %dx%d A %05X D %05X mod %d/%d frame %d%n", con0, con1, width, height,
+                    apt, dpt, amod, dmod, GameMemory.frame);
         }
         int afwm = w(0x44), alwm = w(0x46);
         int adat = w(0x74), bdat = w(0x72), cdat = w(0x70);

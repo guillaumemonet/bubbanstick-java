@@ -33,6 +33,750 @@ final class MapPorts {
         add(ports, 0x123c, MapPorts::anims);
         add(ports, 0x1282, MapPorts::sprites);
         add(ports, 0x14f2, MapPorts::tiles);
+        add(ports, 0xc8e, MapPorts::copperSplits);
+        add(ports, 0x14b0, MapPorts::addTile);
+        add(ports, 0x13b8, MapPorts::buildSprites);
+        // common routines the map calls
+        add(ports, 0x5d40, c -> {
+            c.mem.write32(0x8456, c.a[0]);
+            c.a[0] += 0x1400;
+            c.mem.write32(0x845a, c.a[0]);
+        });
+        add(ports, 0x7d40, c -> { // COP1LC
+            c.mem.write32(0xdff080, c.d[0]);
+            c.mem.write32(0x7d4e, c.d[0]);
+        });
+        add(ports, 0x796c, MapPorts::clearScreens);
+        add(ports, 0x368c, MapPorts::unpack);
+    }
+
+    // ------------------------------------------------------------------ the map routine 0x532
+
+    /** Joystick byte $8269 >= $40 (fire or second button): the map is left. */
+    private static boolean pressed(GameMemory m) {
+        return m.read8(0x8269) >= 0x40;
+    }
+
+    /**
+     * 0x532 up to its first frame (0x95E): copper list and screens, the three pictures unpacked,
+     * the pointer table $4F2, the stage's entry of $2284 (scroll target $4F0, Bubba's start,
+     * flipped arrow), the colour splits, the 69 lines of the lower part's copper list, the
+     * sprites, the animated parts of the picture, the scroll start, the music flags. Returns
+     * with d0 = the first loop's frame count ($AD, $41 before stage 1).
+     */
+    static void start(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        a[0] = CUSTOM;
+        m.write16(a[0] + 0x96, 0x1e0);
+        m.write16(a[0] + 0x9a, 0xc010);
+        d[0] = 0x61f3c;
+        Calls.call(c, 0x7d40);
+        a[0] = m.read32(0x8286) + 0xb200;
+        Calls.call(c, 0x5d40);
+        if (m.read8(0x108e6) != 0 && m.read8(0x8271) == 0) {
+            m.write8(0x108e2, 0xff);
+            m.write8(0x108e3, 0xfc);
+        }
+        Calls.call(c, 0x796c);
+        m.write16(0xdff180, 0);
+        m.write8(0x826a, 0);
+        a[0] = 0x46b7c;
+        a[1] = m.read32(0x8282);
+        Calls.call(c, 0x368c);
+        a[0] = 0x4891a;
+        a[1] = m.read32(0x8286);
+        Calls.call(c, 0x368c);
+        a[0] = 0x4b810;
+        a[1] = m.read32(0x1088c);
+        Calls.call(c, 0x368c);
+        a[0] = m.read32(0x1088c);
+        a[1] = 0x4f2;
+        d[0] = 0xf;
+        d[1] = a[0];
+        do { // offsets -> pointers
+            m.write32(a[1], m.read32(a[0]) + d[1]);
+            a[0] += 4;
+            a[1] += 4;
+        } while (dbra(d, 0));
+        m.write16(0x1b8e, 0);
+        m.write16(0x18ce, 0);
+        a[0] = 0x14a0;
+        d[0] = 7;
+        d[1] = 0;
+        do {
+            m.write16(a[0], d[1]);
+            a[0] += 2;
+            d[1] = sw(d[1], d[1] + 0x400);
+        } while (dbra(d, 0));
+        a[0] = m.read32(0x52e);
+        d[0] = sw(d[0], 0x7ff);
+        do {
+            m.write32(a[0], 0);
+            a[0] += 4;
+        } while (dbra(d, 0));
+        m.write8(0x1212, 0);
+        d[0] = 8;
+        d[1] = sw(d[1], m.read16(0x7ef8));
+        if ((d[1] & 0xffff) == 0) {
+            d[0] = 5;
+        }
+        a[0] = 0x1682;
+        m.write16(a[0], d[0]);
+        m.write16(a[0] + 0x14, d[0]);
+        d[0] = sw(d[0], m.read16(0x7ef8) << 3);
+        a[1] = 0x2284 + (short) d[0];
+        m.write16(0x4f0, m.read16(a[1]));
+        a[0] = 0x10d6;
+        m.write16(a[0], 0);
+        m.write16(a[0] + 2, m.read16(a[1] + 2));
+        m.write16(a[0] + 4, m.read16(a[1] + 4));
+        a[0] += 6;
+        int flip = m.read16(a[1] + 6);
+        a[1] += 8;
+        if (flip != 0) { // Bubba comes from the right: the arrow frames are mirrored
+            m.write8(0x10d7, 0xff);
+            a[2] = m.read32(0x51e);
+            a[3] = a[2];
+            a[4] = 0x573a;
+            d[1] = sw(d[1], 0xbff);
+            d[2] = sw(d[2], 0);
+            d[3] = sw(d[3], 0);
+            do {
+                d[2] = sb(d[2], m.read8(a[2]));
+                d[3] = sb(d[3], m.read8(a[2] + 1));
+                a[2] += 2;
+                m.write8(a[3], m.read8(a[4] + (short) d[3]));
+                m.write8(a[3] + 1, m.read8(a[4] + (short) d[2]));
+                a[3] += 2;
+            } while (dbra(d, 1));
+        }
+        Calls.call(c, 0xc8e);
+        m.write32(0x1b8a, a[0]);
+        lowerCopper(c);
+        Calls.call(c, 0x13b8);
+        a[0] = m.read32(0xe5a);
+        a[1] = a[0] + 0x70;
+        d[0] = a[1];
+        m.write16(a[0] + 2, d[0]);
+        d[0] = swap(d[0]);
+        m.write16(a[0] + 6, d[0]);
+        a[0] += 0x12;
+        a[1] = 0x1a30;
+        d[1] = m.read32(0x1a30) + 4;
+        d[2] = m.read32(0x1a34) + 4;
+        m.write16(a[0], d[1]);
+        d[1] = swap(d[1]);
+        m.write16(a[0] + 4, d[1]);
+        m.write16(a[0] + 8, d[2]);
+        d[2] = swap(d[2]);
+        m.write16(a[0] + 0xc, d[2]);
+        a[0] += 0x10;
+        m.write32(0x1214, a[0]);
+        a[0] += 0x10;
+        a[1] = 0x22ac;
+        d[0] = 0xe;
+        do {
+            m.write16(a[0], m.read16(a[1]));
+            a[1] += 2;
+            a[0] += 4;
+        } while (dbra(d, 0));
+        for (int k = 0; k < 3; k++) {
+            a[0] = 0x213c;
+            d[0] = 0x1239 + k;
+            d[1] = k;
+            Calls.call(c, 0x14b0);
+        }
+        d[6] = 1;
+        a[5] = 0x207a;
+        a[6] = 0x1f9c;
+        d[7] = 0x15;
+        do {
+            do {
+                a[0] = a[5] + (short) m.read16(a[6]);
+                d[0] = m.read16(a[6] + 2);
+                d[1] = sw(d[1], m.read16(a[6] + 4));
+                a[6] += 6;
+                Calls.call(c, 0x14b0);
+            } while (dbra(d, 7));
+            a[5] = 0x218c;
+            a[6] = 0x2020;
+            d[7] = 0xe;
+        } while (dbra(d, 6));
+        a[6] = m.read32(0x4f2);
+        a[5] = 0x222a;
+        d[7] = 0xb;
+        do {
+            a[0] = a[6];
+            d[0] = m.read16(a[5]);
+            a[5] += 2;
+            d[1] = 0x54;
+            Calls.call(c, 0x14b0);
+            a[6] += 0x67;
+        } while (dbra(d, 7));
+        d[0] = sw(d[0], m.read16(0x1b8e));
+        d[0] = (d[0] & 0xffff) * 0xe;
+        a[0] = 0x1b90 + (short) d[0];
+        m.write32(0x2270, a[0]);
+        d[7] = 0xe;
+        d[6] = m.read32(0x506) - m.read32(0x4fa);
+        long q = Integer.toUnsignedLong(d[6]) / 0x18;
+        if (q <= 0xffff) { // divu.w #$18
+            d[6] = (int) (Integer.toUnsignedLong(d[6]) % 0x18 << 16 | q);
+        }
+        do {
+            a[0] = 0x2187;
+            d[0] = -(m.read32(0x8282) + 0x8000 - m.read32(0x1b82));
+            d[1] = sw(d[1], d[6]);
+            d[6] = sw(d[6], d[6] + 2);
+            Calls.call(c, 0x14b0);
+        } while (dbra(d, 7));
+        d[0] = 0;
+        Calls.call(c, 0x9e2);
+        m.write8(0x1b80, 0xff);
+        Calls.call(c, 0xa14);
+        Calls.call(c, 0x1282);
+        a[0] = m.read32(0x1934) + 4; // movem.l L_01934(pc): shown 2 bytes too low by the disassembler
+        a[1] = m.read32(0x1938) + 4;
+        a[2] = m.read32(0xe5e);
+        d[0] = a[0];
+        m.write16(a[2] + 2, d[0]);
+        d[0] = swap(d[0]);
+        m.write16(a[2] + 6, d[0]);
+        d[0] = a[1];
+        m.write16(a[2] + 0xa, d[0]);
+        d[0] = swap(d[0]);
+        m.write16(a[2] + 0xe, d[0]);
+        a[0] -= 4;
+        a[1] -= 4;
+        a[2] += 0x12;
+        m.write32(0x1050, a[0]);
+        m.write32(0x1054, a[1]);
+        m.write32(0x1058, a[2]);
+        m.write16(0x10d4, 0x7fff);
+        a[0] = 0x1864;
+        m.write8(a[0], 0xff);
+        m.write8(a[0] + 0xe, 0xff);
+        m.write8(a[0] + 0x54, 0xff);
+        m.write8(a[0] + 0x62, 0xff);
+        if (m.read8(0x8271) == 0) {
+            // 0x90A: waits for $108E4 <= 0, loads map.np (0x6EF8) and starts it (0x1BADE, d0 = 5):
+            // the music is played by the scene
+            d[0] = 5;
+            m.write16(0x108e4, 0x100);
+            m.write8(0x108e6, 0xff);
+        }
+        a[0] = CUSTOM;
+        d[0] = 0x6321c;
+        Calls.call(c, 0x7d40);
+        m.write32(0x5a9e, 0x1aec); // the map's VBL interrupt: clears $826C
+        m.write16(a[0] + 0x9a, 0xc010);
+        m.write16(a[0] + 0x96, 0x83e0);
+        d[0] = sw(d[0], 0xad);
+        d[1] = sw(d[1], m.read16(0x7ef8));
+        if ((d[1] & 0xffff) == 0) {
+            d[0] = 0x41;
+        }
+    }
+
+    /**
+     * 0x66E-0x768: the copper list of the lower part, from (a0): 69 lines from $93, each a WAIT
+     * ($C1) and the moves $194-$196 / $408 / $62C, the extra moves of $2274 on lines $9E-$B5,
+     * the colour changes of the list $17DE (targets saved in $1808), the colours of the second
+     * picture's line ($8286 + $26); then the end (line $D8: BPLCON2, sprite colours $22AC,
+     * line $10C: INTREQ) and the first picture's 7 colours into ($E66).
+     */
+    private static void lowerCopper(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        d[0] = 0x44;
+        d[1] = sw(d[1], 0x93);
+        d[2] = sw(d[2], 0x194);
+        d[3] = sw(d[3], 0x408);
+        d[4] = sw(d[4], 0x196);
+        d[5] = sw(d[5], 0x62c);
+        a[1] = 0x1808;
+        a[3] = 0x17de;
+        a[4] = a[0];
+        a[5] = 0x1af6;
+        do {
+            a[6] = a[0] - a[4];
+            m.write16(a[5], a[6]);
+            a[5] += 2;
+            m.write8(a[0], d[1]);
+            m.write8(a[0] + 1, 0xc1);
+            m.write16(a[0] + 2, 0xfffe);
+            m.write16(a[0] + 4, d[2]);
+            m.write16(a[0] + 6, d[3]);
+            m.write16(a[0] + 8, d[4]);
+            m.write16(a[0] + 10, d[5]);
+            a[0] += 12;
+            d[6] = 1;
+            int line = d[1] & 0xff;
+            if (line >= 0x9e && line < 0xb6) {
+                d[6] = 5;
+                m.write8(a[0], d[1]);
+                m.write8(a[0] + 1, 0xfd);
+                m.write16(a[0] + 2, 0xfffe);
+                a[0] += 4;
+                for (int k = 0; k < 4; k++) {
+                    m.write32(a[0], m.read32(0x2274 + 4 * k));
+                    a[0] += 4;
+                }
+                a[6] = 0x2284;
+            }
+            d[1] = sb(d[1], d[1] + 1);
+            m.write8(a[0], d[1]);
+            m.write8(a[0] + 1, 1);
+            m.write16(a[0] + 2, 0xfffe);
+            a[0] += 4;
+            if ((d[1] & 0xffff) == m.read16(a[3])) {
+                do {
+                    int savedD1 = d[1] & 0xffff, savedD2 = d[2] & 0xffff;
+                    m.write32(a[1], a[0]);
+                    a[1] += 4;
+                    d[1] = m.read32(a[3]);
+                    d[2] = sw(d[2], m.read16(a[3] + 4));
+                    a[3] += 6;
+                    d[1] = sw(d[1], d[1] - 1);
+                    do {
+                        m.write16(a[0], d[2]);
+                        m.write16(a[0] + 2, m.read16(a[3]));
+                        a[0] += 4;
+                        a[3] += 2;
+                        d[2] = sw(d[2], d[2] + 2);
+                    } while (dbra(d, 1));
+                    d[2] = sw(d[2], savedD2);
+                    d[1] = sw(d[1], savedD1);
+                } while ((d[1] & 0xffff) == m.read16(a[3]));
+            }
+            a[6] = m.read32(0x8286) + 0x26;
+            d[7] = sw(d[7], 0x194);
+            do {
+                m.write16(a[0], d[7]);
+                d[7] = sw(d[7], d[7] + 2);
+                m.write16(a[0] + 2, m.read16(a[6]));
+                a[6] += 2;
+                a[0] += 4;
+            } while (dbra(d, 6));
+        } while (dbra(d, 0));
+        m.write16(a[0], 0xd801);
+        m.write16(a[0] + 2, 0xfffe);
+        m.write32(a[0] + 4, 0x01040024);
+        a[0] += 8;
+        a[1] = 0x22ac;
+        d[0] = 0xe;
+        d[1] = sw(d[1], 0x1a2);
+        do {
+            m.write16(a[0], d[1]);
+            m.write16(a[0] + 2, m.read16(a[1]));
+            a[1] += 2;
+            a[0] += 4;
+            d[1] = sw(d[1], d[1] + 2);
+        } while (dbra(d, 0));
+        m.write16(a[0], 0xffe1);
+        m.write16(a[0] + 2, 0xfffe);
+        m.write16(a[0] + 4, 0x0c01);
+        m.write16(a[0] + 6, 0xfffe);
+        m.write16(a[0] + 8, 0x9c);
+        m.write16(a[0] + 10, 0x8010);
+        m.write32(a[0] + 12, 0xfffffffe);
+        a[0] = m.read32(0x8282) + 0x14;
+        a[1] = m.read32(0xe66) + 0x1e;
+        d[0] = 6;
+        do {
+            m.write16(a[1], m.read16(a[0]));
+            a[0] += 2;
+            a[1] += 4;
+        } while (dbra(d, 0));
+    }
+
+    /**
+     * $13B8: the map's 24 sprites (records $1610, or $176C from the 6th on except before stage
+     * 4): their place in the sprite buffers ($52E, per channel offsets $14A0), the list $18CE
+     * and, for the animated ones, the records of $1818 (frames from $50E); the still ones get
+     * their image copied. Then the 8 sprite pointers of the copper list ($6323E).
+     */
+    static void buildSprites(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        a[0] = 0x1818;
+        a[1] = m.read32(0x50e);
+        a[2] = m.read32(0x52e);
+        a[3] = 0x1610;
+        a[4] = 0x14a0;
+        a[5] = 0x18ce;
+        d[0] = 0x17;
+        m.write16(a[5], 0xffff);
+        a[5] += 2;
+        do {
+            if ((d[0] & 0xffff) == 6) {
+                d[0] = sw(d[0], 3);
+                if (m.read16(0x7ef8) != 3) {
+                    d[0] = sw(d[0], 2);
+                    a[3] = 0x176c;
+                    a[1] += 0x850;
+                }
+            }
+            m.write16(0x18ce, m.read16(0x18ce) + 1);
+            d[1] = sw(d[1], m.read16(a[3]));
+            m.write16(a[5], m.read16(a[3] + 2));
+            m.write16(a[5] + 2, m.read16(a[3] + 4));
+            d[2] = sw(d[2], m.read16(a[3] + 6));
+            m.write16(a[5] + 4, d[2]);
+            d[4] = m.read32(a[3] + 8);
+            m.write32(a[5] + 6, d[4]);
+            a[3] += 12;
+            a[5] += 10;
+            d[1] = sw(d[1], d[1] + d[1]);
+            d[3] = sw(d[3], m.read16(a[4] + (short) d[1]));
+            a[6] = a[2] + (short) d[3];
+            m.write32(a[5], a[6]);
+            a[5] += 4;
+            d[6] = a[6];
+            m.write32(a[6], 0);
+            a[6] += 4;
+            if (d[4] < 0) { // animated: a record of $1818, frames blitted later
+                m.write32(a[0], a[1]);
+                d[3] = sw(d[3], d[2] << 2);
+                if ((short) d[4] < 0) {
+                    d[3] = sw(d[3], d[3] + d[3]);
+                }
+                m.write16(a[0] + 4, d[3]);
+                d[5] = sw(d[5], m.read16(a[3]));
+                d[7] = sw(d[7], m.read16(a[3] + 2));
+                a[3] += 4;
+                m.write8(a[0] + 6, 0);
+                m.write8(a[0] + 7, d[7]);
+                m.write8(a[0] + 8, 0);
+                m.write8(a[0] + 9, 1);
+                d[7] = sw(d[7], d[7] - 1);
+                m.write32(a[0] + 10, m.read32(a[3]));
+                a[3] += 4;
+                a[0] += 14;
+                d[3] = (d[3] & 0xffff) * (d[5] & 0xffff);
+                a[1] += (short) d[3];
+                d[2] = sw(d[2], d[2] << 2);
+                a[6] += (short) d[2];
+                d[2] = sw(d[2], (d[2] & 0xffff) >>> 2);
+            } else { // still: its image copied now
+                d[2] = sw(d[2], d[2] - 1);
+                do {
+                    m.write32(a[6], m.read32(a[1]));
+                    a[1] += 4;
+                    a[6] += 4;
+                } while (dbra(d, 2));
+            }
+            d[6] -= a[6];
+            m.write16(a[4] + (short) d[1], m.read16(a[4] + (short) d[1]) - d[6]);
+            if ((short) d[4] < 0) { // a pair: the second sprite of the channel pair
+                d[3] = sw(d[3], m.read16(a[4] + (short) d[1] + 2));
+                a[6] = a[2] + (short) d[3];
+                m.write32(a[5], a[6]);
+                m.write32(a[6], 0);
+                a[6] += 4;
+                m.write16(a[4] + (short) d[1] + 2, m.read16(a[4] + (short) d[1] + 2) - d[6]);
+                if (d[4] >= 0) {
+                    d[2] = sw(d[2], m.read16(a[3] - 6) - 1);
+                    do {
+                        m.write32(a[6], m.read32(a[1]));
+                        a[1] += 4;
+                        a[6] += 4;
+                    } while (dbra(d, 2));
+                }
+            }
+            a[5] += 4;
+        } while (dbra(d, 0));
+        a[0] = 0x6323e;
+        d[0] = 7;
+        do {
+            d[1] = a[2];
+            m.write16(a[0], d[1]);
+            d[1] = swap(d[1]);
+            m.write16(a[0] + 4, d[1]);
+            a[0] += 8;
+            a[2] += 0x400;
+        } while (dbra(d, 0));
+    }
+
+    /**
+     * One frame of the map's two loops (0x95E, 0x9A4), split at the VBL wait 0x1AE0 like the
+     * original: the part after the wait of the current frame, the loop test (joystick byte
+     * $8269), then the part before the next wait. Returns false when 0x532 returns.
+     * {@code state[0]}: 0 before the start, 1 first loop (no scroll), 2 second loop, 3 over.
+     */
+    static boolean frame(M68k c, int[] state) {
+        GameMemory m = c.mem;
+        int[] d = c.d;
+        switch (state[0]) {
+            case 0 -> {
+                start(c);
+                state[0] = 1;
+                state[1] = d[0] & 0xffff;
+                beforeVbl(c);
+                return true;
+            }
+            case 1 -> {
+                Calls.call(c, 0x1282);
+                Calls.call(c, 0x14f2);
+                d[0] = sw(d[0], state[1]);
+                d[1] = sb(d[1], m.read8(0x8269));
+                if (!pressed(m) && dbra(d, 0)) { // dbcc
+                    state[1] = d[0] & 0xffff;
+                    beforeVbl(c);
+                    return true;
+                }
+                m.write16(0x10d4, 0);
+                d[0] = sw(d[0], m.read16(0x4f0));
+                Calls.call(c, 0x9e2);
+                m.write8(0x1b80, 0);
+                d[0] = 0x64;
+                d[1] = sb(d[1], m.read8(0x8271));
+                if ((d[1] & 0xff) == 0) {
+                    d[0] = sw(d[0], 0x5dc);
+                }
+                state[0] = 2;
+                return secondLoop(c, state);
+            }
+            case 2 -> {
+                Calls.call(c, 0xa14);
+                Calls.call(c, 0x1282);
+                Calls.call(c, 0x14f2);
+                d[0] = sw(d[0], state[1]);
+                if (!dbra(d, 0)) {
+                    return end(c, state);
+                }
+                return secondLoop(c, state);
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    /** 0x9A4: the loop test, then the part before the wait. */
+    private static boolean secondLoop(M68k c, int[] state) {
+        GameMemory m = c.mem;
+        c.d[1] = sb(c.d[1], m.read8(0x8269));
+        if (pressed(m)) {
+            return end(c, state);
+        }
+        state[1] = c.d[0] & 0xffff;
+        beforeVbl(c);
+        return true;
+    }
+
+    private static void beforeVbl(M68k c) {
+        Calls.call(c, 0xe76);
+        Calls.call(c, 0x123c);
+    }
+
+    /** 0x9D0: sprite and bitplane DMA off, the interrupt off; 0x532 returns. */
+    private static boolean end(M68k c, int[] state) {
+        c.mem.write16(0xdff096, 0x1a0);
+        c.mem.write16(0xdff09a, 0x10);
+        state[0] = 3;
+        return false;
+    }
+
+    /** $796C: both screens cleared ($3480 longs each; pointers at $8282 / $8286). */
+    static void clearScreens(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        a[0] = m.read32(0x8282); // movem.l L_08282(pc): shown 2 bytes too low by the disassembler
+        a[1] = m.read32(0x8286);
+        d[0] = sw(d[0], 0x347f);
+        d[1] = 0;
+        do {
+            m.write32(a[0], 0);
+            a[0] += 4;
+            m.write32(a[1], 0);
+            a[1] += 4;
+        } while (dbra(d, 0));
+    }
+
+    private static boolean unpackWarned;
+
+    /**
+     * $368C: the generic unpacker. RNC method 1 with the destination after the packed data (the
+     * map's pictures) is decoded by {@link bubba.extract.Rnc}; the original returns every
+     * register but d0 = unpacked length, and keeps its stack pointer at $3688. Other formats
+     * (MPAK, SPAK) or overlapping buffers still run the original code.
+     */
+    static void unpack(M68k c) {
+        GameMemory m = c.mem;
+        int src = c.a[0], dst = c.a[1];
+        boolean rnc1 = m.read32(src) == 0x524e4301;
+        int plen = m.read32(src + 8);
+        if (!rnc1 || plen < 0 || Integer.compareUnsigned(dst, src + 18 + plen) < 0) {
+            if (!unpackWarned) {
+                unpackWarned = true;
+                System.err.printf("unpacker $368C: format %08X at $%X run on the 68000 interpreter%n", m.read32(src), src);
+            }
+            c.callNested(0x368c, 50_000_000, true);
+            return;
+        }
+        byte[] packed = new byte[18 + plen];
+        for (int i = 0; i < packed.length; i++) {
+            packed[i] = (byte) m.read8(src + i);
+        }
+        byte[] out = bubba.extract.Rnc.unpack1(packed, 0).data();
+        for (int i = 0; i < out.length; i++) {
+            m.write8(dst + i, out[i]);
+        }
+        m.write32(0x3688, c.a[7] - 60); // a7 after movem.l d0-d7/a0-a6,-(a7)
+        c.d[0] = out.length;
+    }
+
+    /**
+     * $C8E: the colour splits of the copper list from $632C8: the two pictures' headers
+     * ($8282 / $8286: count, first line, then per split a line and 7 colours) and the fixed
+     * splits of $D40 are merged by line; each split is a WAIT (line + $2B) and 7 colour moves
+     * ($182 picture 1, $192 picture 2). Ends with the two bitmap pointers in $1B82 / $1B86.
+     */
+    static void copperSplits(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        a[0] = 0x632c8;
+        a[1] = m.read32(0x8282);
+        a[2] = m.read32(0x8286);
+        d[0] = sw(d[0], m.read16(a[1]));
+        d[1] = sw(d[1], m.read16(a[1] + 2));
+        a[1] += 4;
+        d[2] = sw(d[2], m.read16(a[2]));
+        d[3] = sw(d[3], m.read16(a[2] + 2));
+        a[2] += 4;
+        a[3] = 0xd40;
+        a[4] = 0xe56;
+        while (true) {
+            int fixed = (short) m.read16(a[3]);
+            if ((short) d[1] > fixed && (short) d[3] > fixed) { // a fixed split first
+                d[5] = sw(d[5], m.read16(a[3]) + 0x2b);
+                a[3] += 2;
+                m.write8(a[0], d[5]);
+                m.write8(a[0] + 1, 1);
+                m.write16(a[0] + 2, 0xfffe);
+                a[0] += 4;
+                m.write32(a[4], a[0]);
+                a[4] += 4;
+                d[5] = sw(d[5], m.read16(a[3]));
+                a[3] += 2;
+                while (dbra(d, 5)) {
+                    m.write32(a[0], m.read32(a[3]));
+                    a[0] += 4;
+                    a[3] += 4;
+                }
+                continue;
+            }
+            d[4] = sw(d[4], 0x182);
+            if ((short) d[1] > (short) d[3]) { // picture 2's split first
+                d[4] = sw(d[4], 0x192);
+                a[5] = a[2];
+                if (split(c, false)) {
+                    return;
+                }
+                a[2] = a[5];
+                continue;
+            }
+            boolean same = (d[1] & 0xffff) == (d[3] & 0xffff);
+            a[5] = a[1];
+            int t = d[0];
+            d[0] = d[2];
+            d[2] = t;
+            t = d[1];
+            d[1] = d[3];
+            d[3] = t;
+            if (split(c, same)) {
+                return;
+            }
+            a[1] = a[5];
+            t = d[0];
+            d[0] = d[2];
+            d[2] = t;
+            t = d[1];
+            d[1] = d[3];
+            d[3] = t;
+            if ((d[3] & 0xffff) == (d[7] & 0xffff)) { // both pictures split on that line
+                d[4] = sw(d[4], 0x192);
+                a[5] = a[2];
+                colours(c);
+                a[2] = a[5];
+            }
+        }
+    }
+
+    /**
+     * $D04 (z = the caller's last comparison found equal lines): at the end of both lists
+     * (line $3E8) the bitmap pointers are saved and $C8E returns (true); otherwise a WAIT on
+     * line d3 + $2B and the 7 colours of {@link #colours}.
+     */
+    private static boolean split(M68k c, boolean z) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        if (z && (short) d[3] >= 0x3e8) {
+            m.write32(0x1b82, a[1]);
+            m.write32(0x1b86, a[2]);
+            return true;
+        }
+        d[7] = sw(d[7], d[3]);
+        d[3] = sw(d[3], d[3] + 0x2b);
+        m.write8(a[0], d[3]);
+        m.write8(a[0] + 1, 0xdf);
+        m.write16(a[0] + 2, 0xfffe);
+        a[0] += 4;
+        colours(c);
+        return false;
+    }
+
+    /** $D1C: 7 colour moves from register d4 with the words of (a5), then the next line. */
+    private static void colours(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        d[5] = 6;
+        do {
+            m.write16(a[0], d[4]);
+            m.write16(a[0] + 2, m.read16(a[5]));
+            a[0] += 4;
+            a[5] += 2;
+            d[4] = sw(d[4], d[4] + 2);
+        } while (dbra(d, 5));
+        d[3] = sw(d[3], 0x3e8);
+        d[2] = sw(d[2], d[2] - 1);
+        if ((d[2] & 0xffff) != 0) {
+            d[3] = sw(d[3], m.read16(a[5]));
+            a[5] += 2;
+        }
+    }
+
+    /**
+     * $14B0: a new animated part of the picture in the list $1B8E (at most $4A): destination
+     * d0 in picture 2 (d0 < 0: -d0 in picture 1, rows of $2A bytes), first image d1, script a0.
+     */
+    static void addTile(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        a[1] = 0x1b8e;
+        if ((short) m.read16(0x1b8e) >= 0x4a) {
+            return;
+        }
+        d[2] = sw(d[2], m.read16(0x1b8e));
+        m.write16(0x1b8e, m.read16(0x1b8e) + 1);
+        d[2] = (d[2] & 0xffff) * 0xe;
+        a[1] = 0x1b90 + (short) d[2];
+        m.write16(a[1] + 4, d[1]);
+        d[2] = m.read32(0x1b86);
+        m.write8(a[1] + 3, d[0] < 0 ? 0xff : 0);
+        if (d[0] < 0) {
+            d[0] = -d[0];
+            d[2] = m.read32(0x1b82);
+        }
+        d[0] += d[2];
+        m.write32(a[1] + 6, d[0]);
+        m.write8(a[1] + 1, m.read8(a[0]));
+        a[0]++;
+        m.write8(a[1] + 2, 0);
+        m.write32(a[1] + 0xa, a[0]);
+        m.write8(a[1], 1);
     }
 
     /**

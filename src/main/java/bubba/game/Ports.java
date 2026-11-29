@@ -175,6 +175,14 @@ public final class Ports {
         Calls.call(c, addr);
     }
 
+    /**
+     * One frame of the map before a stage (routine 0x532, in Java): see {@link MapPorts#frame}.
+     * {@code state} = {phase, loop counter}, zeros at the start.
+     */
+    public static boolean mapFrame(M68k c, int[] state) {
+        return MapPorts.frame(c, state);
+    }
+
     /** Runs the Java port of the routine at addr (dev tools: fuzzing against the original). */
     public static void runJava(M68k c, int addr) {
         Port p = PORTS.get(addr);
@@ -227,7 +235,13 @@ public final class Ports {
         GameMemory ram = c.mem;
         int[] regs = c.saveRegisters();
         byte[] before = ram.snapshot();
+        // the original runs on the same stack as the port: its return address replaces the
+        // caller's (callNested pushes a sentinel), so a stored stack pointer is the same
+        int ret = ram.read32(c.a[7]);
+        c.a[7] += 4;
         c.callNested(addr, 5_000_000, true);
+        c.a[7] -= 4;
+        ram.write32(c.a[7], ret);
         int[] origRegs = c.saveRegisters();
         byte[] orig = ram.snapshot();
         ram.restore(before);

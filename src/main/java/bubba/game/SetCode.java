@@ -311,6 +311,32 @@ final class SetCode {
                 add(m, 0x12cf0, SetCode::s3Check);
                 add(m, 0x12d26, SetCode::s3Callback);
                 add(m, 0x15836, SetCode::s3Native);
+                add(m, 0x1430e, SetCode::s3NearB7);
+                add(m, 0x144ae, c -> c.mem.write32(c.a[5] + 0x44, c.mem.read32(c.a[5] + 0x2c)));
+                add(m, 0x1457e, SetCode::s3Timer);
+                add(m, 0x137d0, c -> { // at the camera: x = $11142 + $90, y = $11146
+                    c.d[0] = sw(c.d[0], c.mem.read16(0x11142) + 0x90);
+                    c.mem.write16(c.a[5] + 2, c.d[0]);
+                    c.mem.write16(c.a[5] + 6, c.mem.read16(0x11146));
+                });
+                add(m, 0x13616, SetCode::s3RandomJump);
+                add(m, 0x13a7a, c -> {
+                    c.a[0] = 0x12e9e;
+                    c.mem.write8(c.a[0], ~c.mem.read8(c.a[0]));
+                });
+                add(m, 0x15816, SetCode::s3ClearHits);
+                add(m, 0x156de, SetCode::s3RandomSpeed);
+                add(m, 0x15454, c -> {
+                    c.a[0] = 0x10af2;
+                    c.mem.write32(c.a[0], c.a[5]);
+                });
+                add(m, 0x12ea8, c -> { // $BDA1 = 0, $BDA2 = 1
+                    c.mem.write8(0xbda1, 0);
+                    c.mem.write16(0xbda2, 1);
+                    c.a[0] = 0xbda4;
+                });
+                add(m, 0x14218, SetCode::s3Aim);
+                add(m, 0x142aa, SetCode::s3StixOn);
             }
             case "4" -> {
                 add(m, 0x12586, c -> {
@@ -593,6 +619,170 @@ final class SetCode {
                 return false;
             }
         }
+    }
+
+    /**
+     * $1430E: +$44 set when an object of type $B7 (list $10AAC) is within 2 pixels in x; that
+     * object's script +$C becomes $14348.
+     */
+    static void s3NearB7(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        m.write8(a[5] + 0x44, 0);
+        a[0] = m.read32(0x10aac);
+        d[0] = sw(d[0], m.read16(a[0]));
+        a[0] += 2;
+        while (true) {
+            d[0] = sw(d[0], d[0] - 1); // dbra
+            if ((d[0] & 0xffff) == 0xffff) {
+                return;
+            }
+            a[1] = m.read32(a[0]);
+            a[0] += 4;
+            if (m.read16(a[1] + 0x5c) != 0xb7) {
+                continue;
+            }
+            d[0] = 0;
+            int dx = (short) (m.read16(a[1] + 2) - m.read16(a[5] + 2));
+            if (dx < 0) {
+                dx = (short) -dx;
+            }
+            d[1] = sw(d[1], dx - 2);
+            if (dx - 2 > 0) {
+                continue;
+            }
+            m.write8(a[5] + 0x44, 0xff);
+            a[2] = 0x14348;
+            m.write32(a[1] + 0xc, a[2]);
+        }
+    }
+
+    /**
+     * $1457E: timer +$45 (random $10-$1F when it runs out); while +$46 is not set, +$44 counts
+     * down and at 0 +$47 = +$30 and +$46 is set; otherwise +$46 cleared.
+     */
+    static void s3Timer(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        int o = a[5];
+        if ((byte) m.read8(o + 0x46) <= 0) {
+            int t = (byte) m.read8(o + 0x45) - 1;
+            m.write8(o + 0x45, t);
+            if (t > 0) {
+                m.write8(o + 0x46, 0);
+                return;
+            }
+        }
+        a[0] = RND;
+        d[0] = random(m);
+        d[1] = m.read32(RND);
+        d[1] = sw(d[1], (d[1] & 0xf) + 0x10);
+        m.write8(o + 0x45, d[1]);
+        if ((byte) m.read8(o + 0x46) > 0) {
+            m.write8(o + 0x46, 0);
+            return;
+        }
+        int n = (byte) (m.read8(o + 0x44) - 1);
+        m.write8(o + 0x44, n);
+        if (n < 0) {
+            m.write8(o + 0x46, 0);
+            return;
+        }
+        m.write8(o + 0x47, m.read8(o + 0x30));
+        m.write8(o + 0x46, 0xff);
+    }
+
+    /** $13616: random jump: vx = ±(random & +$44), vy = -($90 + random & $1F), +$98 / +$94. */
+    static void s3RandomJump(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        int o = a[5];
+        a[0] = RND;
+        d[0] = random(m);
+        d[1] = m.read32(RND);
+        d[1] = sw(d[1], d[1] & m.read16(o + 0x44));
+        if ((short) d[0] < 0) {
+            d[1] = sw(d[1], -d[1]);
+        }
+        m.write16(o + 0x28, d[1]);
+        d[0] = sw(d[0], -((d[0] & 0x1f) + 0x90));
+        m.write16(o + 0x2c, d[0]);
+        d[1] = ((d[1] >>> 16) << 2) + 0xc0000; // clr.w, swap, lsl.l #2, addi.l
+        m.write32(o + 0x98, d[1]);
+        d[1] = -d[1];
+        m.write32(o + 0x94, d[1]);
+    }
+
+    /** $15816: +$63 cleared on every object of the lists $10AA8 and $10AAC. */
+    static void s3ClearHits(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        d[0] = 1;
+        a[0] = m.read32(0x10aa8);
+        while (true) {
+            d[1] = sw(d[1], m.read16(a[0]));
+            a[0] += 2;
+            while (true) {
+                d[1] = sw(d[1], d[1] - 1);
+                if ((d[1] & 0xffff) == 0xffff) {
+                    break;
+                }
+                a[1] = m.read32(a[0]);
+                a[0] += 4;
+                m.write8(a[1] + 0x63, 0);
+            }
+            d[0] = sw(d[0], d[0] - 1);
+            if ((d[0] & 0xffff) == 0xffff) {
+                return;
+            }
+            a[0] = m.read32(0x10aac);
+        }
+    }
+
+    /** $156DE: random speed: vx = (random & $1F) - $10, vy = random & $F. */
+    static void s3RandomSpeed(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        a[0] = RND;
+        d[0] = random(m);
+        d[1] = m.read32(RND);
+        d[1] = sw(d[1], (byte) ((d[1] & 0x1f) - 0x10));
+        m.write16(a[5] + 0x28, d[1]);
+        d[0] = sw(d[0], d[0] & 0xf);
+        m.write16(a[5] + 0x2c, d[0]);
+    }
+
+    /** $14218: a4 = the table of the quarter where Bubba is, seen from the object. */
+    static void s3Aim(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        d[0] = sw(d[0], m.read16(0x10912) - 0x22 - m.read16(a[5] + 2));
+        d[1] = sw(d[1], m.read16(0x10916) - 0x34 - m.read16(a[5] + 6));
+        boolean up = (short) d[1] < 0;
+        if ((short) d[0] < 0) {
+            a[4] = up ? 0x141e8 : 0x141f4;
+        } else {
+            a[4] = up ? 0x14200 : 0x1420c;
+        }
+    }
+
+    /** $142AA: Stix put on the object a5 (its position and speed), the object's image cleared. */
+    static void s3StixOn(M68k c) {
+        GameMemory m = c.mem;
+        int[] d = c.d, a = c.a;
+        int o = a[5], st = 0x10988;
+        a[0] = st;
+        d[0] = sw(d[0], (short) m.read16(o + 0xa) >> 1);
+        m.write16(st + 0xa, d[0]);
+        m.write32(st + 2, m.read32(o + 2));
+        m.write32(st + 6, m.read32(o + 6));
+        m.write32(st + 0x28, m.read32(o + 0x28));
+        m.write32(st + 0x2c, m.read32(o + 0x2c));
+        m.write16(st + 0x9c, 4);
+        m.write8(st + 0x83, m.read8(st + 0x83) & ~2);
+        m.write8(st + 0x9c, 0);
+        m.write32(st + 0x44, 0);
+        m.write16(o + 0xa, 0xffff);
     }
 
     // ------------------------------------------------------------------ stage 4

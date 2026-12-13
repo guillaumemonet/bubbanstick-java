@@ -31,9 +31,34 @@ public final class GoldenTrace {
         Path file = Paths.get(args[2]);
         int frames = args.length > 3 ? Integer.parseInt(args[3]) : 2500;
         int seeds = args.length > 4 ? Integer.parseInt(args[4]) : 2;
-        List<String> lines = new ArrayList<>();
+        // check: every frame against the recorded CRC of the same run and frame, stopping at the
+        // first difference (a shorter run, -Dgolden.stages=1,3: a part of the trace)
+        java.util.Map<String, String> ref = new java.util.HashMap<>();
+        if (!record) {
+            for (String l : Files.readAllLines(file)) {
+                int sp = l.lastIndexOf(' ');
+                ref.put(l.substring(0, sp), l.substring(sp + 1));
+            }
+        }
+        String only = System.getProperty("golden.stages", "12345");
+        List<String> lines = new ArrayList<>() {
+            @Override
+            public boolean add(String line) {
+                int sp = line.lastIndexOf(' ');
+                String want = ref.get(line.substring(0, sp));
+                if (!record && !line.substring(sp + 1).equals(want)) {
+                    System.out.println("FIRST DIFFERENCE: " + line.substring(0, sp) + " recorded " + want
+                            + " / now " + line.substring(sp + 1));
+                    System.exit(1);
+                }
+                return super.add(line);
+            }
+        };
         long t0 = System.nanoTime();
         for (int stage = 1; stage <= 5; stage++) {
+            if (only.indexOf('0' + stage) < 0) {
+                continue;
+            }
             MapScreen map = new MapScreen(assets, stage - 1);
             for (int f = 0; map.frame(f >= 100 ? GameEmulator.FIRE : 0); f++) {
                 lines.add("map" + stage + " " + f + " " + crc(map.m));
@@ -60,19 +85,20 @@ public final class GoldenTrace {
             Files.write(file, lines);
             return;
         }
-        List<String> ref = Files.readAllLines(file);
-        for (int i = 0; i < Math.max(ref.size(), lines.size()); i++) {
-            String a = i < ref.size() ? ref.get(i) : "(end)", b = i < lines.size() ? lines.get(i) : "(end)";
-            if (!a.equals(b)) {
-                System.out.println("FIRST DIFFERENCE: recorded " + a + " / now " + b);
-                System.exit(1);
-            }
+        if (lines.size() != ref.size() && only.equals("12345") && frames == 2500) {
+            System.out.println("FIRST DIFFERENCE: recorded " + ref.size() + " frames / now " + lines.size());
+            System.exit(1);
         }
         System.out.println("identical");
     }
 
     private static long crc(GameMemory m) {
         byte[] s = m.snapshot();
+        // fade target $42AA and table $42B0: 0x79EE stores whatever d0 / a2 hold, also for the
+        // fades that ignore them (0x4092, 0x41CA...): leftover registers, not game state
+        for (int a : new int[]{0x42aa, 0x42ab, 0x42b0, 0x42b1, 0x42b2, 0x42b3}) {
+            s[a] = 0;
+        }
         CRC32 c = new CRC32();
         c.update(s, 0, GameMemory.STACK_TOP - 0x1000);
         return c.getValue();

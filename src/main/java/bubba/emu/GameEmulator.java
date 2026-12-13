@@ -180,9 +180,8 @@ public final class GameEmulator {
         ram.write16(0x9a12, 0xffff);
         ram.write32(0x42a2, 0x9966);
         bubba.game.Fades.snapshotAndClear(ram);
-        cpu.a[0] = 0x41ca;
-        cpu.a[1] = 0x9966;
-        bubba.game.Ports.call(cpu, 0x79ee);
+        // fade in (0x79EE); target d0 and table a2 are the registers 0x8638 left (unused by 0x41CA)
+        bubba.game.Fades.request(ram, 0x41ca, 0x9966, 0xffff, ram.read32(0x82a6) + 0x1584 + 48);
     }
 
     /** COLOR00-15 values in the main copper list ($600D0, one MOVE every 4 bytes). */

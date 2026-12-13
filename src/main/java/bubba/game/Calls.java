@@ -17,7 +17,43 @@ public final class Calls {
     /** Routines that had to run on the interpreter (report). */
     public static final Set<Integer> INTERPRETED = new TreeSet<>();
 
+    /**
+     * Dev check of the plain Java code (-Dbubba.scramble=true): before a call that passes no
+     * register on purpose, every register but the stack pointer gets garbage, so a callee still
+     * reading what its caller happened to leave shows up as a difference of the golden trace.
+     */
+    private static final boolean SCRAMBLE = Boolean.getBoolean("bubba.scramble");
+    /** Dev: -Dbubba.scrambleOnly=hex scrambles before that routine only (to find a reader). */
+    private static final int ONLY = Integer.parseInt(System.getProperty("bubba.scrambleOnly", "-1"), 16);
+    /** Dev: -Dbubba.scrambleRegs=hex mask (bit 0 = d0 .. bit 14 = a6) of the registers scrambled. */
+    private static final int REGS = Integer.parseInt(System.getProperty("bubba.scrambleRegs", "7fff"), 16);
+    private static int garbage = 0x5a5a1234;
+
     private Calls() {
+    }
+
+    /** Registers d0-d7 / a0-a6 garbage (dev check, see {@link #SCRAMBLE}); then the inputs are set. */
+    static void scramble(M68k c) {
+        if (SCRAMBLE) {
+            for (int i = 0; i < 15; i++) {
+                garbage = garbage * 0x41c64e6d + 12345;
+                if ((REGS >> i & 1) != 0) {
+                    if (i < 8) {
+                        c.d[i] = garbage;
+                    } else {
+                        c.a[i - 8] = garbage;
+                    }
+                }
+            }
+        }
+    }
+
+    /** A call of a routine that takes no register (see {@link #scramble}). */
+    static void plain(M68k c, int addr) {
+        if (ONLY < 0 || ONLY == addr) {
+            scramble(c);
+        }
+        call(c, addr);
     }
 
     static void call(M68k c, int addr) {

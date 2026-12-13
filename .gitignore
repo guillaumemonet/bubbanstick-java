@@ -8,3 +8,4 @@ nbproject/private/
 *.zip
 *.adf
 assets/
+.claude/

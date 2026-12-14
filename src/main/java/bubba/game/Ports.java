@@ -145,7 +145,7 @@ public final class Ports {
         Respawn.register(PORTS);
         LevelStart.register(PORTS);
         MapPorts.register(PORTS);
-        PORTS.put(0xdf38, AnimPort::run);
+        PORTS.put(0xdf38, c -> AnimPort.run(c));
         PORTS.put(0xe6ec, BehaviourPort::engine0);
         PORTS.put(0xe4ea, BehaviourPort::engine4);
         PORTS.put(0xeaae, BehaviourPort::engine8);

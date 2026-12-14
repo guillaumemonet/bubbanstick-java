@@ -74,8 +74,7 @@ final class BigObjects {
             }
             m.write16(o + 0x86, m.read16(o + 0x02) - m.read16(0x10912));
             m.write16(o + 0x88, m.read16(o + 0x06) - m.read16(0x10916));
-            c.a[5] = o;
-            Calls.call(c, 0xdf38);
+            AnimPort.run(c, o);
         }
         // 0xF0EA: trigger zones
         int f = m.read8(o + 0x6e);

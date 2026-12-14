@@ -15,9 +15,14 @@ final class AnimPort {
     private AnimPort() {
     }
 
+    /** 0xDF38 (hook: a5 = object). */
     static void run(M68k c) {
+        run(c, c.a[5]);
+    }
+
+    /** 0xDF38: one frame of the animation script (+$0C) of the object o. */
+    static void run(M68k c, int o) {
         GameMemory m = c.mem;
-        int o = c.a[5];
         int a4 = m.read32(o + 0x0c);
         if (a4 == 0) {
             return;

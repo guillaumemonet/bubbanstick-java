@@ -88,14 +88,9 @@ final class LevelStart {
             m.write16(0x10b0a, 0);
         }
         m.write32(0x5a6e, 0);
-        a[0] = 0xbda6;
-        a[1] = 0x10910;
-        if (m.read8(0x108e7) == 0) {
-            HeroHandlers.standing(c);
-        } else {
-            Calls.call(c, 0xb96e);
-        }
-        HeroStates.epilogue(c);
+        // 0x6CB8: Bubba standing (0xA652) or jumping for joy (0xB96E), then the epilogue 0x9FD8
+        int sub = m.read8(0x108e7) == 0 ? HeroHandlers.standing(c) : HeroHandlers.levelEndStart(c);
+        HeroStates.epilogue(m, HeroHandlers.HERO, HeroHandlers.STATE, sub);
     }
 
     /** 0xC666: block animation queue cleared (the count at $C750, then 20 entries of $16 bytes). */

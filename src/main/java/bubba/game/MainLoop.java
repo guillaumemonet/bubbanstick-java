@@ -139,11 +139,7 @@ public final class MainLoop {
         }
         if (m.read8(h + 0x6c) != 0 && m.read32(h + 0x28) == 0) {
             m.write8(h + 0x57, 0);
-            Calls.scramble(c);
-            c.a[0] = 0xbda6;
-            c.a[1] = h;
-            c.d[1] = 0;
-            Calls.call(c, 0x9fd8);
+            HeroStates.epilogue(m, h, HeroHandlers.STATE, 0); // 0x9FD8, sub-state 0
         }
         for (int routine : new int[]{0xf5f6, 0x4a3a, 0x4bfc, 0x51d4, 0xfeaa, 0xfdba, 0x539e, 0x872a}) {
             Calls.plain(c, routine);

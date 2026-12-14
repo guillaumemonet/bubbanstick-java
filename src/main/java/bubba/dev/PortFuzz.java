@@ -113,6 +113,11 @@ public final class PortFuzz {
                 }
             }
             for (int a = 0; a < orig.length; a++) {
+                // fade target $42AA / table $42B0: 0x79EE stores whatever d0 / a2 hold, also for
+                // the fades that ignore them (as in GoldenTrace: leftover registers)
+                if (a == 0x42aa || a == 0x42ab || (a >= 0x42b0 && a <= 0x42b3)) {
+                    continue;
+                }
                 if (orig[a] != mine[a] && (a >= sp || a < sp - 0x400)) {
                     if (bad < 10) {
                         System.out.printf("trial %d: $%05X original %02X java %02X%n", t, a, orig[a] & 0xff, mine[a] & 0xff);

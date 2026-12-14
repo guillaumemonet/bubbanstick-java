@@ -30,7 +30,12 @@ final class HeroContacts {
         ports.put(0xd850, new Ports.Port() {
             @Override
             public void run(M68k c) {
-                hurt(c);
+                c.a[0] = 0x10aba;
+                int d6 = hurt(c.mem, c.a[5], c.d[6]);
+                if (d6 != NOT_HURT) {
+                    c.d[6] = d6;
+                    c.a[0] = 0xa04c;
+                }
             }
 
             @Override
@@ -98,9 +103,7 @@ final class HeroContacts {
         }
         int kind = m.read16(HURT_KIND);
         if (kind != 0) {
-            c.d[6] = (c.d[6] & 0xffff0000) | kind;
-            c.a[5] = h;
-            Calls.call(c, 0xd850);
+            hurt(m, h, kind);
         }
     }
 
@@ -161,36 +164,35 @@ final class HeroContacts {
         }
         addScore(m, m.read32(o + 0x58) + 0x14);
         m.write32(o + 0x54, 0);
-        c.a[5] = o;
-        c.d[0] = 0x15;
-        Calls.call(c, 0xfb58);
-        c.a[5] = o;
-        Calls.call(c, 0xdc90);
+        ObjectLoop.effect(m, o, 0x15);
+        ObjectLoop.destroyLater(m, o);
         c.a[5] = HERO;
     }
 
     // ------------------------------------------------------------------ 0xD850
 
-    static void hurt(M68k c) {
-        GameMemory m = c.mem;
-        c.a[0] = 0x10aba;
+    /** {@link #hurt}: nothing done (the level is over). */
+    static final int NOT_HURT = Integer.MIN_VALUE;
+
+    /**
+     * 0xD850: Bubba (a5) hurt. kind (word): 0 wall, 2 object, 8 spikes under, $C / $E crushed,
+     * -1 / -2 special objects. Returns the animation offset it leaves in d6, or {@link #NOT_HURT}.
+     */
+    static int hurt(GameMemory m, int a5, int kind) {
         if (m.read8(0x10aba) != 0) {
-            return;
+            return NOT_HURT;
         }
-        int a5 = c.a[5];
-        int d6 = (short) c.d[6];
+        int d6 = (short) kind;
         if (d6 != -2) {
             m.write16(0x10ab6, m.read16(0x10ab6) - 1);
             if (m.read16(0x108be) == 1) {
                 m.write8(0xbda1, 0);
                 m.write16(0xbda2, 0x3e8);
             }
-            int[] regs = c.saveRegisters();
             int d2 = random(m);
             int dir = direction((short) m.read16(0xd9c4), d2);
             m.write16(0xd9c4, dir);
-            sound(c, (dir + 3) & 0xffff, 0);
-            c.restoreRegisters(regs);
+            Sound.play(m, (dir + 3) & 0xffff, 0, a5);
         }
         m.write16(0x10ac8, (m.read8(0x10899) & 0x80) != 0 ? 0x740 : 0x3a0);
         int state = m.read16(0xbda4);
@@ -247,8 +249,7 @@ final class HeroContacts {
         m.write16(0xbda4, d6);
         int t = (m.read16(0xa04c + d6) + m.read16(a5 + 0x4e)) & 0xffff;
         m.write16(a5 + 0x50, m.read16(0xa04c + 0x38 + (short) t));
-        c.d[6] = t; // moveq (upper word 0), then move.w / add.w
-        c.a[0] = 0xa04c;
+        return t; // moveq (upper word 0), then move.w / add.w
     }
 
     // ------------------------------------------------------------------ helpers

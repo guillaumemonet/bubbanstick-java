@@ -519,11 +519,7 @@ final class ObjectLife {
                 int hy = (short) (m.read16(h + 6) + m.read16(h + 0x16));
                 if (inside(hx, hy, (short) (hx + m.read16(h + 0x18)), (short) (hy + m.read16(h + 0x1a)), x0, y0, x1, y1)) {
                     if (rel && a5 != 0 && (m.read8(a5 + 0x83) & 4) != 0 && m.read16(h + 0x3a) == 0) {
-                        c.a[5] = h;
-                        c.a[3] = a5;
-                        c.d[6] = 2;
-                        Calls.call(c, 0xd850);
-                        c.a[5] = a5;
+                        HeroContacts.hurt(m, h, 2);
                     }
                     return true;
                 }

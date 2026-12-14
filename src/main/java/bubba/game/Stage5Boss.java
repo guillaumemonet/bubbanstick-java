@@ -821,9 +821,9 @@ final class Stage5Boss {
         g.write32(0x12d5e, 0);
         c.a[0] = 0x12d5e;
         c.d[0] = sw(c.d[0], 0xaf);
-        Calls.call(c, 0xfb58);
+        ObjectLoop.effect(g, c.a[5], 0xaf);
         c.d[0] = sw(c.d[0], 0xb0);
-        Calls.call(c, 0xfb58);
+        ObjectLoop.effect(g, c.a[5], 0xb0);
         g.write16(c.a[5] + 6, g.read16(c.a[7]));
         c.a[7] += 2;
         g.write16(c.a[5] + 2, g.read16(c.a[7]));

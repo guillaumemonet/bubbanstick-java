@@ -288,10 +288,7 @@ final class HeroHandlers {
 
     /** 0xFB58: effect (particles) of the given type at the object. */
     private void effect(int type, int obj) {
-        Calls.scramble(c);
-        c.d[0] = type;
-        c.a[5] = obj;
-        Calls.call(c, 0xfb58);
+        ObjectLoop.effect(m, obj, type);
     }
 
     /** 0x107B2: a new object of definition n at Bubba. */
@@ -2077,9 +2074,7 @@ final class HeroHandlers {
             if (hp <= 0) {
                 w8(o + 0x9d, 0);
                 HeroContacts.addScore(m, o + 0x60);
-                Calls.scramble(c);
-                c.a[5] = o;
-                Calls.call(c, 0xdc90);
+                ObjectLoop.destroyLater(m, o);
             }
             w16(o + 0x3a, 8);
             return;

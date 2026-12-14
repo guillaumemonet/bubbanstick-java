@@ -83,9 +83,7 @@ final class BehaviourPort {
     private static int handle(M68k c, GameMemory m, int o, int table, int h, int a4) {
         switch (h) {
             case 0xe6f4 -> { // destroy (0xDC90), end of frame
-                c.a[5] = o;
-                Calls.call(c, 0xdc90);
-                c.a[5] = o;
+                ObjectLoop.destroyLater(m, o);
                 return endFrame(m, o, a4);
             }
             case 0xf014 -> { // big objects: jump, flag $DC8E, end of frame
@@ -183,13 +181,8 @@ final class BehaviourPort {
                 return a4;
             }
             case 0xe7c6 -> { // effect 0xFB58
-                c.d[0] = (c.d[0] & 0xffff0000) | m.read16(a4);
-                a4 += 2;
-                c.a[4] = a4;
-                c.a[5] = o;
-                Calls.call(c, 0xfb58);
-                c.a[5] = o;
-                return a4;
+                ObjectLoop.effect(m, o, m.read16(a4));
+                return a4 + 2;
             }
             case 0xe7d0, 0xe7ea, 0xe804, 0xe81e -> { // compare object word, branch
                 int d0 = (short) m.read16(a4);

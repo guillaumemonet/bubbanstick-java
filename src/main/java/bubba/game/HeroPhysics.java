@@ -102,10 +102,7 @@ final class HeroPhysics {
 
     /** 0xD850: Bubba hurt (kind: 0 wall, 8 spikes under, $C / $E crushed). */
     private void hurt(int kind) {
-        Calls.scramble(c);
-        c.d[6] = kind;
-        c.a[5] = H;
-        Calls.call(c, 0xd850);
+        HeroContacts.hurt(m, H, kind);
     }
 
     // ------------------------------------------------------------------ 0xD042

@@ -148,14 +148,7 @@ final class StatusValues {
             int v = m.read16(0x10ac0);
             if (v == 0) {
                 if (m.read16(0x10910 + 0x3a) == 0) {
-                    int[] regs = c.saveRegisters();
-                    c.d[6] = 0;
-                    c.a[5] = 0x10910;
-                    Calls.call(c, 0xd850);
-                    int d6 = c.d[6], a5 = c.a[5];
-                    c.restoreRegisters(regs);
-                    c.d[6] = d6; // d0 / a0 / a6 are saved around the call, not d6 / a5
-                    c.a[5] = a5;
+                    HeroContacts.hurt(m, 0x10910, 0); // drowned
                 }
                 return;
             }

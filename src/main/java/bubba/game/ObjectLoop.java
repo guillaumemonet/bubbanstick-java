@@ -27,8 +27,8 @@ final class ObjectLoop {
 
     static void register(Map<Integer, Ports.Port> ports) {
         ports.put(0xdee0, ObjectLoop::update);
-        ports.put(0xdc90, ObjectLoop::destroyLater);
-        ports.put(0xfb58, ObjectLoop::effect);
+        ports.put(0xdc90, c -> destroyLater(c.mem, c.a[5]));
+        ports.put(0xfb58, c -> effect(c.mem, c.a[5], c.d[0]));
         ports.put(0xfdba, ObjectLoop::particles);
     }
 
@@ -56,9 +56,7 @@ final class ObjectLoop {
     }
 
     /** 0xDC90. */
-    static void destroyLater(M68k c) {
-        GameMemory m = c.mem;
-        int o = c.a[5];
+    static void destroyLater(GameMemory m, int o) {
         int n = (short) m.read16(0x17782);
         for (int i = 0; i < n; i++) {
             if (m.read32(0x17784 + 4 * i) == o) {
@@ -71,11 +69,9 @@ final class ObjectLoop {
 
     // ------------------------------------------------------------------ 0xFB58
 
-    /** 0xFB58: d0 = effect type, a5 = object (position). */
-    static void effect(M68k c) {
-        GameMemory m = c.mem;
-        int o = c.a[5];
-        int a0 = 0x111a6 + 2 * (c.d[0] & 0xffff);
+    /** 0xFB58: effect (particles) of the given type at the object o's position. */
+    static void effect(GameMemory m, int o, int type) {
+        int a0 = 0x111a6 + 2 * (type & 0xffff);
         a0 += (short) m.read16(a0);
         int count = (short) m.read16(a0);
         a0 += 2;

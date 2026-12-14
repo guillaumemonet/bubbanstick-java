@@ -299,7 +299,7 @@ final class SetCode {
             c.d[3] = d3;
             c.a[3] = a3;
             c.a[5] = 0x10910;
-            Calls.call(c, 0xfb58);
+            ObjectLoop.effect(c.mem, 0x10910, 0x8c);
             d2 = c.d[2];
             d3 = c.d[3];
             a3 = c.a[3];

@@ -100,12 +100,8 @@ final class AnimPort {
                     spawn(c, m, o, op, d0, a4);
                 }
                 case 0x38 -> { // effect 0xFB58
-                    c.d[0] = (c.d[0] & 0xffff0000) | m.read16(a4);
+                    ObjectLoop.effect(m, o, m.read16(a4));
                     a4 += 2;
-                    c.a[4] = a4;
-                    c.a[5] = o;
-                    Calls.call(c, 0xfb58);
-                    c.a[5] = o;
                 }
                 case 0x3c -> { // object word = v
                     int d1 = (short) m.read16(a4);
@@ -113,9 +109,7 @@ final class AnimPort {
                     a4 += 4;
                 }
                 case 0x40 -> { // destroy (0xDC90), end of frame
-                    c.a[5] = o;
-                    Calls.call(c, 0xdc90);
-                    c.a[5] = o;
+                    ObjectLoop.destroyLater(m, o);
                     endFrame(m, o, a4);
                     return;
                 }

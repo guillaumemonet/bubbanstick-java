@@ -138,8 +138,7 @@ final class BigObjects {
     /** 0xF176. */
     private static void kill(M68k c, GameMemory m, int o) {
         m.write8(o + 0x01, 4);
-        c.a[5] = o;
-        Calls.call(c, 0xdc90);
+        ObjectLoop.destroyLater(m, o);
     }
 
     /** 0xF150: exchange the two states, the new one starts. */

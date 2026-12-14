@@ -76,7 +76,7 @@ final class LevelStart {
         m.write32(0x42a2, m.read32(0x6c5e));
         m.write32(0x108ca, 0);
         m.write32(0x10912, 0x900000);
-        Calls.call(c, 0xcaea);
+        Respawn.checkPoint(c); // 0xCAEA
         m.write16(0x108c2, 0);
         m.write16(0x108c4, 0);
         d[0] = sb(d[0], m.read8(0x108e8));

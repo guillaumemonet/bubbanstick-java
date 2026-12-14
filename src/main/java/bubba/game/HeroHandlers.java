@@ -298,10 +298,7 @@ final class HeroHandlers {
 
     /** 0x79EE: palette fade of the colour list by the routine. */
     private void fade(int routine, int list) {
-        Calls.scramble(c);
-        c.a[0] = routine;
-        c.a[1] = list;
-        Calls.call(c, 0x79ee);
+        Fades.request(m, routine, list, 0, 0); // 0x79EE (d0 / a2: leftovers the fade ignores)
     }
 
     /** A pending action ($BDC6) that is none of the known ones: the original code, registers in / out. */
@@ -1660,8 +1657,8 @@ final class HeroHandlers {
             w16(0x10ac4, 0);
             return;
         }
-        Calls.plain(c, 0x7956);
-        Calls.plain(c, 0xcaea);
+        Ports.clearScreens(m);   // 0x7956
+        Respawn.checkPoint(c);   // 0xCAEA
         w32(0x10ab6, 0x10006);
         w8(0x10aba, 0);
         fade(0x41ca, 0x999e);
@@ -2386,7 +2383,7 @@ final class HeroHandlers {
         w8(H + 0x1bc, 0);
         w32(0x108d2, 0);
         w8(0x11139, 0xff);
-        Calls.plain(c, 0x102c4);
+        Respawn.loadObjects(c);  // 0x102C4
         fade(0x416c, 0x9966);
     }
 

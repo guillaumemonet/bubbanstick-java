@@ -71,8 +71,18 @@ public final class MainLoop {
 
     /** The next key of the keyboard buffer (0x79CE), -1 if none. */
     private static int nextKey(M68k c) {
-        Calls.plain(c, 0x79ce);
-        return c.z ? -1 : c.d[0] & 0xff;
+        return readKey(c.mem);
+    }
+
+    /** 0x79CE: the next key of the keyboard buffer $7EE4 (8 bytes, read index $7EE2, write $7EE0), -1 if none. */
+    static int readKey(GameMemory m) {
+        int r = m.read16(0x7ee2);
+        if (r == m.read16(0x7ee0)) {
+            return -1;
+        }
+        int key = m.read8(0x7ee4 + (short) r);
+        m.write16(0x7ee2, (r + 1) & 7);
+        return key;
     }
 
     /** Keys as the keyboard interrupt (0x799E) stores them: the raw code inverted. */
@@ -109,26 +119,26 @@ public final class MainLoop {
     /** 0x3BC0: the rest of the frame (objects, hero, camera, display lists). */
     private static boolean rest(M68k c) {
         GameMemory m = c.mem;
-        Calls.plain(c, 0xc6b4);
-        Calls.plain(c, 0xdee0);
+        BlockAnims.run(c);           // 0xC6B4
+        ObjectLoop.update(c);        // 0xDEE0
         int flags = 0x1750b;
         if (m.read8(0x10966) == 0) {
             m.write8(flags, m.read8(flags) & 0xf9);
-            Calls.plain(c, 0xbea8);
+            StixPort.run(c);         // 0xBEA8
         } else {
             m.write8(flags, m.read8(flags) & 0xfb);
         }
-        Calls.plain(c, 0xf04e);
+        BigObjects.update(c);        // 0xF04E
         m.write8(flags, (m.read8(flags) & 6) | 0x19);
         if (m.read8(0x10aba) != 0 || m.read16(0xbda4) == 0x32) {
             m.write8(flags, m.read8(flags) & ~1);
         }
-        Calls.plain(c, 0xf9a2);
+        SolidObjects.run(c);         // 0xF9A2
         if (m.read8(0x10966) != 0) {
             m.write8(flags, m.read8(flags) & 0xfd);
         }
-        Calls.plain(c, 0x9efa);
-        Calls.plain(c, 0xd042);
+        HeroStates.frame(c);         // 0x9EFA
+        HeroPhysics.move(c);         // 0xD042
         m.write16(0x61b62, (m.read8(0xcac8) & 4) != 0 ? 0 : 0x24); // chip hunk +$1B62 (copper list)
         int h = HERO;
         int state = m.read16(h + 0x66);
@@ -141,16 +151,21 @@ public final class MainLoop {
             m.write8(h + 0x57, 0);
             HeroStates.epilogue(m, h, HeroHandlers.STATE, 0); // 0x9FD8, sub-state 0
         }
-        for (int routine : new int[]{0xf5f6, 0x4a3a, 0x4bfc, 0x51d4, 0xfeaa, 0xfdba, 0x539e, 0x872a}) {
-            Calls.plain(c, routine);
-        }
+        HeroContacts.contacts(c);    // 0xF5F6
+        CameraPorts.camera(c);       // 0x4A3A
+        CameraPorts.scroll(c);       // 0x4BFC
+        BlockAnims.phase(c);         // 0x51D4
+        ObjectLife.activate(c);      // 0xFEAA
+        ObjectLoop.particles(c);     // 0xFDBA
+        HeroSprite.run(c);           // 0x539E
+        StatusValues.run(c);         // 0x872A
         m.write32(0x8296, m.read32(0x8286));
         m.write8(0x8270, 0xff);
-        Calls.plain(c, 0x8470);
+        // 0x8470: the BOB display, done by the Java renderer
         if (m.read8(0x8270) != 0) {
             m.write8(0x826c, 0xff);
         }
-        Calls.plain(c, 0xdcb6);
+        ObjectLife.endOfFrame(c);    // 0xDCB6
         return true;
     }
 

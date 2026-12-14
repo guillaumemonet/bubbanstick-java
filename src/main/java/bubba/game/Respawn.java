@@ -178,7 +178,7 @@ final class Respawn {
         for (int i = 0; i < big; i++, dst += 4) {
             m.write32(dst, m.read32(0x17598 + 4 * i));
         }
-        Calls.plain(c, 0xdcb6);
+        ObjectLife.endOfFrame(c); // 0xDCB6
         m.write16(0x17514, 0);
         m.write16(0x17596, 0);
         m.write16(0x175d8, 0);
@@ -218,7 +218,7 @@ final class Respawn {
         m.write32(CURSOR_HIGH, m.read32(CURSOR_LOW) - 4);
         int flag = vertical ? 0x8266 : 0x8264;
         m.write16(flag, 1);
-        Calls.plain(c, 0xfeaa);
+        ObjectLife.activate(c);   // 0xFEAA
         m.write16(flag, 0);
     }
 

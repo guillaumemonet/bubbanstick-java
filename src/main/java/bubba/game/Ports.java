@@ -66,16 +66,10 @@ public final class Ports {
         PORTS.put(0x7956, new Port() { // clear the two screens
             @Override
             public void run(M68k c) {
-                GameMemory m = c.mem;
-                c.a[0] = m.read32(0x8282); // movem.l $8282(pc) (shown $8280 by the disassembly)
-                c.a[1] = m.read32(0x8286);
+                clearScreens(c.mem);
+                c.a[0] = c.mem.read32(0x8282) + 4 * 0x2580;
+                c.a[1] = c.mem.read32(0x8286) + 4 * 0x2580;
                 c.d[1] = 0;
-                for (int i = 0; i < 0x2580; i++) {
-                    m.write32(c.a[0], 0);
-                    m.write32(c.a[1], 0);
-                    c.a[0] += 4;
-                    c.a[1] += 4;
-                }
                 c.d[0] = (c.d[0] & 0xffff0000) | 0xffff;
             }
 
@@ -87,19 +81,12 @@ public final class Ports {
         PORTS.put(0x79ce, new Port() { // next key of the keyboard buffer $7EE4 (8 bytes)
             @Override
             public void run(M68k c) {
-                GameMemory m = c.mem;
                 c.a[0] = 0x7ee2;
-                int r = m.read16(0x7ee2);
-                c.d[1] = (c.d[1] & 0xffff0000) | r;
-                if (r == m.read16(0x7ee0)) {
-                    c.d[0] = 0;
-                    c.z = true;
-                    return;
-                }
-                c.d[0] = (c.d[0] & 0xffffff00) | m.read8(0x7ee4 + (short) r);
-                m.write16(0x7ee2, (r + 1) & 7);
-                c.d[1] = 1;
-                c.z = false;
+                int r = c.mem.read16(0x7ee2);
+                int key = MainLoop.readKey(c.mem);
+                c.z = key < 0;
+                c.d[0] = key < 0 ? 0 : (c.d[0] & 0xffffff00) | key;
+                c.d[1] = key < 0 ? (c.d[1] & 0xffff0000) | r : 1;
             }
 
             @Override
@@ -152,6 +139,15 @@ public final class Ports {
     }
 
     private Ports() {
+    }
+
+    /** 0x7956: the two screens ($8282 / $8286) cleared ($9600 bytes each). */
+    static void clearScreens(GameMemory m) {
+        int a = m.read32(0x8282), b = m.read32(0x8286); // movem.l $8282(pc) (shown $8280 by the disassembly)
+        for (int i = 0; i < 0x2580; i++) {
+            m.write32(a + 4 * i, 0);
+            m.write32(b + 4 * i, 0);
+        }
     }
 
     /** Ported routine addresses (for reports). */

@@ -290,9 +290,8 @@ final class HeroContacts {
         return r >= 0 ? -1 : 0;
     }
 
+    /** A bonus sound: from Bubba (a5 = $10910 from 0xF602 on; the old port used a leftover a5). */
     private static void sound(M68k c, int d0, int d1) {
-        c.d[0] = (c.d[0] & 0xffff0000) | (d0 & 0xffff);
-        c.d[1] = (c.d[1] & 0xffff0000) | (d1 & 0xffff);
-        Calls.call(c, 0x7bc8);
+        Sound.play(c.mem, d0, d1, HERO);
     }
 }

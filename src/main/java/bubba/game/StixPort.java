@@ -77,13 +77,7 @@ final class StixPort {
 
         /** 0xBDD8: sound d0 at Stix (all registers kept). */
         void sound(int n) {
-            int[] regs = c.saveRegisters();
-            c.d[0] = n;
-            c.d[1] = 0;
-            c.a[0] = S;
-            c.a[5] = S;
-            Calls.call(c, 0x7bc8);
-            c.restoreRegisters(regs);
+            Sound.play(m, n, 0, S);
         }
 
         void flag(int bit, boolean on) {

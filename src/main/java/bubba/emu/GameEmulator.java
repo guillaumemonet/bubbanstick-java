@@ -62,18 +62,15 @@ public final class GameEmulator {
         cpu = new M68k(ram);
         GameMemory.pcSource = () -> cpu.pc;
         cpu.trace = startTrace;
-        cpu.hook(0x7bc8, c -> {
-            onSound.accept(c.d[0] & 0xff);
+        ram.sound = (n, period, volume, withVolume, x, y) -> {
+            onSound.accept(n & 0xff);
             if (sounds != null) {
-                sounds.request(c, false);
+                sounds.request(n, period, volume, withVolume, x, y);
             }
-        });
-        cpu.hook(0x7bca, c -> {
-            onSound.accept(c.d[0] & 0xff);
-            if (sounds != null) {
-                sounds.request(c, true);
-            }
-        });
+        };
+        // the sound routines for the code still calling them by address (interpreter, verify mode)
+        cpu.hook(0x7bc8, c -> bubba.game.Sound.play(c.mem, c.d[0], c.d[1], c.a[5]));
+        cpu.hook(0x7bca, c -> bubba.game.Sound.play(c.mem, c.d[0], c.d[1], c.d[2], c.a[5]));
         cpu.hook(0x8470, c -> { });          // BOB display: done in Java
         ram.write32(0x7ee0, 0);              // keyboard buffer empty (code 0x3AE4)
         if (level.name().startsWith("stage")) { // $7EF8: stage index 0-4 (set by 0x39B0 / 0x3D2C);

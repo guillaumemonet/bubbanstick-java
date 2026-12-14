@@ -3,7 +3,6 @@ package bubba.emu;
 import bubba.audio.ModPlayer;
 import bubba.audio.SoundBank;
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
 
 import java.util.Random;
 
@@ -39,9 +38,8 @@ public final class GameSounds {
         }
     }
 
-    /** Hook body for 0x7BC8 (d2 = 0) and 0x7BCA (d2 from the caller). */
-    public void request(M68k c, boolean withVolume) {
-        int n = c.d[0] & 0xffff;
+    /** 0x7BC8 (volume 0) and 0x7BCA: sound n made at (x, y), period and volume added. */
+    public void request(int n, int periodAdd, int volumeAdd, boolean withVolume, int x, int y) {
         int flag = (byte) ram.read8(0x11152 + n);
         if (flag >= 0) {
             if (flag == 0) {
@@ -53,12 +51,11 @@ public final class GameSounds {
         if (s == null) {
             return;
         }
-        int volume = s.volume() + (withVolume ? (short) c.d[2] : 0);
+        int volume = s.volume() + (withVolume ? volumeAdd : 0);
         int side = 0;
         if (!s.fixed()) {
-            int o = c.a[5];
-            int dy = Math.abs((short) (ram.read16(o + 6) - ram.read16(0x10916)));
-            int dxs = (short) (ram.read16(o + 2) - ram.read16(0x10912));
+            int dy = Math.abs((short) (y - ram.read16(0x10916)));
+            int dxs = (short) (x - ram.read16(0x10912));
             int dx = Math.abs(dxs);
             int small = Math.min(dx, dy), big = Math.max(dx, dy);
             int d = 0x80 - (small / 2 + big);
@@ -75,7 +72,7 @@ public final class GameSounds {
         if (ch < 0) {
             return;
         }
-        int period = s.period() + (s.periodMask() & random.nextInt(0x10000)) + (short) c.d[1];
+        int period = s.period() + (s.periodMask() & random.nextInt(0x10000)) + periodAdd;
         mixer.playEffect(ch, s.data(), period, volume, s.priority());
     }
 

@@ -278,11 +278,7 @@ final class HeroHandlers {
 
     /** 0x7BC8: sound n, period added, from the object obj (position: volume and side). */
     static void sound(M68k c, int n, int period, int obj) {
-        Calls.scramble(c);
-        c.d[0] = n & 0xffff;
-        c.d[1] = period & 0xffff;
-        c.a[5] = obj;
-        Calls.call(c, 0x7bc8);
+        Sound.play(c.mem, n, period, obj);
     }
 
     /** 0xAAD0 (0xAACE: period 0): a sound from Bubba. */

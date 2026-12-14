@@ -1092,8 +1092,8 @@ final class SetCode {
 
     /**
      * $14F7E / $14F80: sound (d0; d1, d2 as the game's sound call takes them) at the particle
-     * a0's position (+$38 / +$3C), through a fake object built on the stack (a5). A call of
-     * the sound driver ($108EA + 2): register level.
+     * a0's position (+$38 / +$3C) (the original builds a fake object on the stack for the sound
+     * driver, ($108EA) + 2 = 0x7BCA); d0-d2 are left as the original leaves them.
      */
     private static void playSoundAt(M68k c, int sound, int arg1, int arg2) {
         GameMemory m = c.mem;
@@ -1101,19 +1101,7 @@ final class SetCode {
         c.d[0] = sound;
         c.d[1] = arg1;
         c.d[2] = arg2;
-        a[7] -= 8;
-        m.write32(a[7], a[0]);
-        m.write32(a[7] + 4, a[5]);
-        a[7] -= 8;
-        a[5] = a[7];
-        m.write16(a[5] + 2, m.read16(a[0] + 0x38));
-        m.write16(a[5] + 6, m.read16(a[0] + 0x3c));
-        a[0] = m.read32(0x108ea);
-        Calls.call(c, a[0] + 2);
-        a[7] += 8;
-        a[0] = m.read32(a[7]);
-        a[5] = m.read32(a[7] + 4);
-        a[7] += 8;
+        Sound.at(m, sound, arg1, arg2, true, m.read16(a[0] + 0x38), m.read16(a[0] + 0x3c));
     }
 
     /** $1258C: the current's sound (sound $44 / $47 by the direction of $10A5C, every 3 calls). */

@@ -26,6 +26,18 @@ public final class GameMemory {
     /** Frame number, for the spy and the reports. */
     public static int frame;
 
+    /** Where the game's sound requests go (0x7BC8 / 0x7BCA): see {@code bubba.game.Sound}. */
+    public interface SoundOut {
+        /**
+         * Sound n, period added, volume added (0x7BCA only: {@code withVolume}), made at (x, y)
+         * (the object's +2 / +6 words: volume and side from Bubba's distance).
+         */
+        void play(int n, int period, int volume, boolean withVolume, int x, int y);
+    }
+
+    /** The sound output of this game (none: requests dropped). */
+    public SoundOut sound;
+
     private static java.util.BitSet watchList(String list) {
         if (list == null || list.isBlank()) {
             return null;

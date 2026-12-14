@@ -47,7 +47,8 @@ final class AnimPort {
                 case 0x0c -> { // native 68k routine: jsr -2(a4,d0) with a4 after the operand
                     int d0 = (short) m.read16(a4);
                     a4 += 2;
-                    c.d[0] = (c.d[0] & 0xffff0000) | (d0 & 0xffff);
+                    Calls.scramble(c);
+                    c.d[0] = d0 & 0xffff;
                     c.a[4] = a4;
                     c.a[5] = o;
                     Calls.call(c, a4 - 2 + d0);
@@ -60,13 +61,8 @@ final class AnimPort {
                 }
                 case 0x14 -> a4 = m.read32(o + 0x36); // return
                 case 0x18 -> { // sound d0, d1
-                    c.d[0] = (c.d[0] & 0xffff0000) | m.read16(a4);
-                    c.d[1] = (c.d[1] & 0xffff0000) | m.read16(a4 + 2);
+                    Sound.play(m, m.read16(a4), m.read16(a4 + 2), o);
                     a4 += 4;
-                    c.a[4] = a4;
-                    c.a[5] = o;
-                    Calls.call(c, 0x7bc8);
-                    c.a[5] = o;
                 }
                 case 0x1c -> { // set behaviour script
                     m.write32(o + 0x10, a4 + (short) m.read16(a4));
@@ -242,14 +238,8 @@ final class AnimPort {
                     }
                 }
                 case 0x94 -> { // sound d0, d1, d2 (0x7BCA)
-                    c.d[0] = (c.d[0] & 0xffff0000) | m.read16(a4);
-                    c.d[1] = (c.d[1] & 0xffff0000) | m.read16(a4 + 2);
-                    c.d[2] = (c.d[2] & 0xffff0000) | m.read16(a4 + 4);
+                    Sound.play(m, m.read16(a4), m.read16(a4 + 2), m.read16(a4 + 4), o);
                     a4 += 6;
-                    c.a[4] = a4;
-                    c.a[5] = o;
-                    Calls.call(c, 0x7bca);
-                    c.a[5] = o;
                 }
                 default -> throw new IllegalStateException(String.format(
                         "anim opcode $%X at $%X (object $%X)", op, a4 - 2, o));

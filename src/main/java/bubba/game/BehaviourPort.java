@@ -150,25 +150,12 @@ final class BehaviourPort {
                 return m.read32(o + 0x50);
             }
             case 0xe774 -> { // sound
-                c.d[0] = (c.d[0] & 0xffff0000) | m.read16(a4);
-                c.d[1] = (c.d[1] & 0xffff0000) | m.read16(a4 + 2);
-                a4 += 4;
-                c.a[4] = a4;
-                c.a[5] = o;
-                Calls.call(c, 0x7bc8);
-                c.a[5] = o;
-                return a4;
+                Sound.play(m, m.read16(a4), m.read16(a4 + 2), o);
+                return a4 + 4;
             }
             case 0xe780 -> { // sound (3 parameters)
-                c.d[0] = (short) m.read16(a4);
-                c.d[1] = (short) m.read16(a4 + 2);
-                c.d[2] = (short) m.read16(a4 + 4);
-                a4 += 6;
-                c.a[4] = a4;
-                c.a[5] = o;
-                Calls.call(c, 0x7bca);
-                c.a[5] = o;
-                return a4;
+                Sound.play(m, m.read16(a4), m.read16(a4 + 2), m.read16(a4 + 4), o);
+                return a4 + 6;
             }
             case 0xe78c -> { // poke a word into the script
                 int d0 = (short) m.read16(a4);

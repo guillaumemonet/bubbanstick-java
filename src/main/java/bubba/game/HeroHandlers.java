@@ -293,10 +293,7 @@ final class HeroHandlers {
 
     /** 0x107B2: a new object of definition n at Bubba. */
     private void spawn(int n) {
-        Calls.scramble(c);
-        c.d[0] = n;
-        c.a[5] = H;
-        Calls.call(c, 0x107b2);
+        ObjectLife.spawnChild(m, H, n & 0xffff);
     }
 
     /** 0x79EE: palette fade of the colour list by the routine. */

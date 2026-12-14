@@ -248,14 +248,8 @@ final class AnimPort {
 
     /** Spawn opcodes shared with the behaviour interpreter (0xE080 / 0xE236 / 0xE252 ...). */
     static void spawn(M68k c, GameMemory m, int o, int op, int type, int a4) {
-        c.d[0] = (c.d[0] & 0xffff0000) | type;
-        c.a[4] = a4;
-        c.a[5] = o;
-        Calls.call(c, 0x107b2);
-        int child = c.a[5];
-        boolean ok = c.z;
-        c.a[5] = o;
-        if (!ok) {
+        int child = ObjectLife.spawnChild(m, o, type & 0xffff);
+        if (child < 0) {
             return;
         }
         switch (op) {

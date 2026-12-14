@@ -53,7 +53,22 @@ final class ObjectLife {
         ports.put(0x107b2, new Ports.Port() {
             @Override
             public void run(M68k c) {
-                spawnChild(c);
+                int parent = c.a[5], index = c.d[0] & 0xffff;
+                int o = spawnChild(c.mem, parent, index);
+                c.d[1] = (c.d[1] & 0xffff0000) | index;
+                c.a[0] = definition(c.mem, (short) index);
+                c.a[4] = parent;
+                c.n = false;
+                c.v = false;
+                c.c = false;
+                c.z = o >= 0;
+                if (o < 0) {
+                    c.d[0] = 1;
+                    c.a[5] = NEW; // the allocator fails before its (a5)+
+                } else {
+                    c.d[0] = lastFinish;
+                    c.a[5] = o;
+                }
             }
 
             @Override
@@ -371,36 +386,23 @@ final class ObjectLife {
     }
 
     /** 0x107B2: child of a5, type index d0. Z set and a5 = child on success; a4 = parent. */
-    static void spawnChild(M68k c) {
-        GameMemory m = c.mem;
-        int parent = c.a[5];
-        int index = c.d[0] & 0xffff;
-        c.d[1] = (c.d[1] & 0xffff0000) | index;
+    /** d0 left by the last {@link #spawnChild} (0x106AE), for the register adapter. */
+    private static int lastFinish;
+
+    /** 0x107B2: a new object of definition index at the parent's position; -1 if none is free. */
+    static int spawnChild(GameMemory m, int parent, int index) {
         int def = definition(m, (short) index);
-        c.a[0] = def;
         int o = allocSmall(m);
-        c.a[4] = parent;
         if (o < 0) {
-            c.d[0] = 1;
-            c.n = false;
-            c.z = false;
-            c.v = false;
-            c.c = false;
-            c.a[5] = NEW; // the allocator fails before its (a5)+
-            return;
+            return -1;
         }
         m.write16(o, 1);
         m.write32(o + 0x54, 0);
         fromDefinition(m, o, def, index);
         m.write32(o + 0x02, m.read32(parent + 0x02));
         m.write32(o + 0x06, m.read32(parent + 0x06));
-        int d0 = finish(m, o);
-        c.d[0] = d0;
-        c.a[5] = o;
-        c.n = false;
-        c.z = true;
-        c.v = false;
-        c.c = false;
+        lastFinish = finish(m, o);
+        return o;
     }
 
     /** 0x106AE: clear the run-time fields, lists, state byte, random +$8A. Returns d0. */

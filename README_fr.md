@@ -55,9 +55,10 @@ Le remake corrige volontairement ces bugs de l'original :
 | Stix lancé qui tue un ennemi sans animation de blessure (routine `$C1D6`, appelée par `$BEA8`) | l'adresse de Stix est perdue (registre `a0` écrasé par `$DC90`) : l'effet d'impact est créé à une position absurde et ne se voit pas là où Stix a frappé | l'effet d'impact s'affiche là où Stix a frappé |
 
 **Reste à faire** :
-- les états internes du jeu (registres du 68000) sont encore représentés comme tels : le code
-  Java suit l'original au plus près, il pourra être simplifié une fois la référence moins
-  nécessaire.
+- le code des niveaux (scripts, particules, animations de blocs, boss) ne passe plus par les
+  registres du 68000, et Bubba, Stix, les objets et la caméra sont des objets Java ; les variables
+  globales, les listes d'objets et les particules sont encore dans la mémoire du jeu telle que
+  l'original l'organise.
 
 ## Jouer
 

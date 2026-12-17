@@ -22,27 +22,11 @@ import java.util.Map;
  */
 final class LevelStart {
 
-    private static final int[] ALL = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
-
     private LevelStart() {
     }
 
-    private static void add(Map<Integer, Ports.Port> ports, int addr, M68k.Hook h) {
-        ports.put(addr, new Ports.Port() {
-            @Override
-            public void run(M68k c) {
-                h.run(c);
-            }
-
-            @Override
-            public int[] outputs() {
-                return ALL;
-            }
-        });
-    }
-
     static void register(Map<Integer, Ports.Port> ports) {
-        add(ports, 0x6c18, LevelStart::start);
+        ports.put(0x6c18, LevelStart::start);
         ports.put(0x8638, c -> statusBar(c.mem));
         ports.put(0xc666, new Ports.Port() {
             @Override

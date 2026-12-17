@@ -19,6 +19,10 @@ import java.util.Random;
  */
 public final class PortFuzz {
 
+    /** The callbacks of block animations, stage:address. */
+    private static final java.util.Set<String> BLOCK_CALLBACKS =
+            java.util.Set.of("1:11ce0", "2:12c12", "2:12c18", "3:12d26", "4:12586", "5:129ee");
+
     private PortFuzz() {
     }
 
@@ -54,7 +58,8 @@ public final class PortFuzz {
         int[] regs = c.saveRegisters();
         Random rnd = new Random(routine);
         int bad = 0, skipped = 0, jumps = 0;
-        boolean script = bubba.entity.natives.Natives.find(level.fileId(), routine - GameMemory.SET_BASE) != null;
+        boolean script = c.hookAt(routine) instanceof Ports.Port port
+                && java.util.Arrays.equals(port.outputs(), new int[]{12}); // a script routine: a4 in and out
         int sp = regs[15];
         for (int t = 0; t < trials; t++) {
             m.restore(base);
@@ -67,7 +72,9 @@ public final class PortFuzz {
                 c.a[5] = 0x10910;
             } else if (routine >= 0xa318 && routine < 0xbea8) {
                 setupHero(c, m, rnd, routine);
-            } else if (routine >= 0x11000 && routine != 0x12c18) { // an object native: flags, held object
+            } else if (BLOCK_CALLBACKS.contains(args[1] + ":" + args[2].toLowerCase())) {
+                setupBlocks(c, m, rnd, Integer.parseInt(args[1]));
+            } else if (routine >= 0x11000) { // an object native: flags, held object
                 int n = m.read16(0x17514);
                 int o = n > 0 ? m.read32(0x17516 + 4 * rnd.nextInt(n)) : 0x17ed8;
                 c.a[5] = o;
@@ -80,24 +87,8 @@ public final class PortFuzz {
                     setupScript(c, m, rnd, o, Integer.parseInt(args[1]));
                 }
                 if (args[1].equals("5") && routine >= 0x12300 && routine < 0x17000) {
-                    setupBoss(c, m, rnd, n);
+                    setupBoss(c, m, rnd);
                 }
-            } else if (routine == 0x129ee) { // stage 5 callback: sequences
-                m.write8(0x12d52, new int[]{0, 0, 1, 0x80}[rnd.nextInt(4)]);
-                m.write8(0x12d53, new int[]{0, 1, 0x80}[rnd.nextInt(3)]);
-                m.write8(0x12d54, new int[]{0, 1, 0x80}[rnd.nextInt(3)]);
-                m.write8(0x12d55, new int[]{0, 1, 0x80}[rnd.nextInt(3)]);
-                m.write8(0x12d57, rnd.nextInt(4) == 0 ? 1 : 0);
-                m.write8(0x12cc4 + 0x91, rnd.nextInt(3));
-                m.write8(0x12c4e + 0x105, rnd.nextInt(3));
-                m.write8(0x12c32 + 0x122, rnd.nextInt(3));
-                m.write16(0x12b1a, rnd.nextInt(3));
-                m.write16(0x10912, rnd.nextInt(0x1000));
-                c.a[0] = 0xc750 + 2 + 0x16;
-            } else if (routine == 0x12c18) { // stage 2 callback: map switch requested or not
-                m.write8(0x10ad9, rnd.nextInt(2));
-                m.write8(0x12c57, rnd.nextInt(256));
-                c.a[0] = 0xc750 + 2 + 0x16;
             } else if (routine == 0xf7fe) {
                 setupStixHits(m, rnd);
             } else if (routine == 0xbea8) {
@@ -179,6 +170,54 @@ public final class PortFuzz {
                 routine, trials, skipped, bad, idle, jumps);
     }
 
+    /** The callbacks of block animations: their queue entry, then the work bytes each one reads. */
+    private static void setupBlocks(M68k c, GameMemory m, Random r, int stage) {
+        c.a[0] = 0xc750 + 2 + 0x16 * 20;
+        m.write32(0x10894, r.nextInt());
+        m.write32(0x10898, r.nextInt());
+        m.write16(0x10912, r.nextInt(0x1000));
+        int n = m.read16(0x17514);
+        int channel = m.read32(0x108ea) + 0x7ba; // the sound driver's channels
+        for (int i = 1; i <= 4; i++) {
+            m.write16(channel + 0xe * i, new int[]{0, 0, 0xfffe, 0xfffd}[r.nextInt(4)]);
+            m.write16(channel + 0xe * i + 0xa, r.nextInt(5) == 0 ? r.nextInt(3) : r.nextInt(0x100));
+        }
+        switch (stage) {
+            case 1 -> m.write8(0x11e3a, r.nextBoolean() ? 0xff : 0);
+            case 2 -> { // map switch requested or not
+                m.write8(0x10ad9, r.nextInt(2));
+                m.write8(0x12c57, r.nextInt(256));
+            }
+            case 3 -> {
+                int o = 0x17ed8 + 0xba * r.nextInt(5);
+                m.write16(o + 6, r.nextInt(0x400));
+                m.write32(0x10aea, r.nextInt(3) == 0 ? 0 : o);
+                m.write16(0x10a64, 4 * r.nextInt(16));
+                m.write16(0x12e90, r.nextInt(8));
+                m.write16(0x12e92, r.nextBoolean() ? 0xffff : 0);
+                m.write8(0x12e94, r.nextInt(5));
+                m.write16(0x12ea6, r.nextInt(4) == 0 ? 0 : r.nextInt(0x400));
+            }
+            case 4 -> {
+                m.write8(0x10a5c, new int[]{0, 1, 0xff}[r.nextInt(3)]);
+                m.write8(0x125f7, r.nextInt(4));
+            }
+            case 5 -> {
+                m.write8(0x12d52, new int[]{0, 0xff, 1, 0x80, 0x80}[r.nextInt(5)]);
+                for (int a : new int[]{0x12d53, 0x12d54, 0x12d55}) {
+                    m.write8(a, new int[]{0, 0, 1, 2, 0x80}[r.nextInt(5)]);
+                }
+                m.write8(0x12d57, r.nextInt(4) == 0 ? 1 : 0);
+                m.write16(0x12b1a, r.nextInt(3));
+                int[] scripts = {0x12bb0, 0x12bfe, 0x12c32, 0x12c4e, 0x12cc4};
+                m.write32(0x12ba0, r.nextInt(3) == 0 ? 0 : scripts[r.nextInt(5)]);
+                m.write32(0x12b16, r.nextInt(3) == 0 ? 0 : scripts[r.nextInt(5)]);
+                m.write8(0x12ba4, r.nextInt(5));
+            }
+            default -> throw new IllegalArgumentException("stage " + stage);
+        }
+    }
+
     /**
      * -Dfuzz.script=true: the routines only rare scripts name. The object near Bubba with random
      * run-time fields, Bubba, Stix and the work bytes of the level in plausible states.
@@ -216,7 +255,7 @@ public final class PortFuzz {
         m.write16(0x10ad4, r.nextInt(0x10000));
         m.write16(0x10ad6, r.nextInt(0x10000));
         m.write8(0x10ad5, new int[]{0, 1, 0xff}[r.nextInt(3)]);
-        m.write16(0x10ada, 4 * r.nextInt(9));
+        m.write16(0x10ada, 4 * r.nextInt(stage == 5 ? 19 : 9)); // stage 5: the boss sequencer
         m.write16(0x10adc, r.nextBoolean() ? 0 : r.nextInt(0x1000));
         m.write16(0x10ade, r.nextInt(10));
         m.write16(0x10ae0, r.nextBoolean() ? 0 : m.read16(o + 2) + r.nextInt(9) - 4);
@@ -247,20 +286,54 @@ public final class PortFuzz {
             m.write8(0x12f8d, r.nextInt(4));
             m.write16(o + 0x48, r.nextInt(4));
         }
+        if (stage == 3) {
+            m.write32(0x10aac, 0x17514);
+            m.write32(0x10aa8, 0x17596);
+            m.write16(0x17514, 1 + r.nextInt(6));
+            for (int i = 0; i < m.read16(0x17514); i++) {
+                int other = 0x17ed8 + 0xba * i;
+                m.write32(0x17516 + 4 * i, other);
+                m.write16(other + 0x5c, r.nextInt(3) == 0 ? 0xb7 : 0x10);
+                m.write32(other + 2, m.read32(o + 2) + ((r.nextInt(31) - 15) << 16));
+                m.write32(other + 6, m.read32(o + 6) + ((r.nextInt(7) - 15) << 16));
+            }
+            m.write32(0x10aea, 0x17ed8 + 0xba * r.nextInt(6));
+            for (int a = 0x12e94; a <= 0x12ea4; a++) {
+                m.write8(a, r.nextInt(4));
+            }
+            m.write16(0x10ace, m.read16(o + 2) + (r.nextBoolean() ? 0 : r.nextInt(120) - 60));
+            m.write16(0x10ad0, m.read16(o + 6) + (r.nextBoolean() ? 0 : r.nextInt(120) - 60));
+            if (r.nextInt(3) == 0) { // on a floor, the lift near it
+                m.write16(o + 6, m.read16(0x14abe + 2 * r.nextInt(6)));
+                m.write16(m.read32(0x10aea) + 6, m.read16(o + 6));
+            }
+        } else if (stage == 2) {
+            m.write8(0x10ad8, r.nextInt(5));
+            m.write16(0x10ace, m.read16(o + 2) + (r.nextBoolean() ? 0 : r.nextInt(120) - 60));
+            m.write16(0x10ad0, m.read16(o + 6) + (r.nextBoolean() ? 0 : r.nextInt(120) - 60));
+        }
+        if (stage == 5) {
+            m.write8(0x10ad4, r.nextBoolean() ? 0xff : 0);
+            m.write8(0x12d50, r.nextBoolean() ? 0xff : 0);
+            m.write8(0x12d51, r.nextBoolean() ? 0xff : 0);
+            m.write8(0x12d56, r.nextInt(3) == 0 ? 1 : 0);
+        } else { // a particle, for its callbacks
+            c.a[0] = 0x195d6 + 0x44 * (1 + r.nextInt(8));
+            m.write16(c.a[0] + 0x40, r.nextInt(3));
+            m.write8(c.a[0] + 0x42, r.nextBoolean() ? 0xff : 0);
+            m.write16(c.a[0] + 0x3c, m.read16(0x10a5e) + r.nextInt(30) - 12);
+        }
         if (stage == 1) {
             m.write16(o + 0x46, r.nextInt(4));
             m.write16(o + 0x48, r.nextInt(4));
             m.write16(o + 0x4a, r.nextInt(4));
-            int p = 0x195d6 + 0x44 * (1 + r.nextInt(8));
-            m.write16(p + 0x40, r.nextInt(3));
-            c.a[0] = p; // a particle, for its callbacks
         }
     }
 
-    /** Stage 5 boss: the parts $10AEA-$10AFE on random objects, their fields random. */
-    private static void setupBoss(M68k c, GameMemory m, Random r, int n) {
+    /** Stage 5 boss: the parts $10AEA-$10AFE, their fields random. */
+    private static void setupBoss(M68k c, GameMemory m, Random r) {
         for (int i = 0; i < 6; i++) {
-            int o = n > 0 ? m.read32(0x17516 + 4 * r.nextInt(n)) : 0x17ed8;
+            int o = 0x17ed8 + 0xba * (6 + i); // six different objects
             m.write32(0x10aea + 4 * i, o);
             for (int f : new int[]{2, 4, 6, 8, 0x28, 0x2a, 0x2c, 0x2e, 0x44, 0x46}) {
                 m.write16(o + f, r.nextInt(0x10000));

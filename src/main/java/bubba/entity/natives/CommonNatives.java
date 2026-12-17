@@ -20,7 +20,7 @@ final class CommonNatives {
     private CommonNatives() {
     }
 
-    /** The shared block of stages 1 to 4 ({@code shift} = its distance from stage 1's). */
+    /** The shared block ({@code shift} = its distance from stage 1's). */
     static void register(Map<Integer, NativeRoutine> r, int shift) {
         r.put(0x13ed0 - SET + shift, (c, o, a4) -> Stage4Natives.platform(c, o, a4, 0x13f96 + shift));
         r.put(0x13fb2 - SET + shift, CommonNatives::spawnAtBubba);

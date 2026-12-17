@@ -51,13 +51,17 @@ public final class Calls {
 
     // ------------------------------------------------------------------ routines named by the level data
     // The scripts, particles and block animations name routines by address. Each kind has one
-    // typed entry here; the registers the routine's adapter reads are set nowhere else.
+    // typed entry here. A routine of the level in Java ({@link LevelRoutines}) is called directly;
+    // the registers are only set for the others (interpreter, verification mode).
 
     /**
      * A routine called by an animation or behaviour script for the object o; {@code script} =
      * the script position after the operand. Returns where the script goes on.
      */
     static int script(M68k c, int routine, Actor o, int script) {
+        if (c.hookAt(routine) instanceof LevelRoutines.ScriptPort port) {
+            return port.run(o, script);
+        }
         scramble(c);
         c.a[4] = script;
         c.a[5] = o.address;
@@ -67,6 +71,10 @@ public final class Calls {
 
     /** The callback of a particle (record at {@code particle}), once per frame. */
     static void particle(M68k c, int routine, int particle) {
+        if (c.hookAt(routine) instanceof LevelRoutines.ParticlePort port) {
+            port.routine().run(c.mem, particle);
+            return;
+        }
         scramble(c);
         c.a[0] = particle;
         c.a[5] = particle + 6;
@@ -75,6 +83,10 @@ public final class Calls {
 
     /** The callback of a block animation; {@code entryEnd} = the end of its queue entry. */
     static void blockAnimation(M68k c, int routine, int entryEnd) {
+        if (c.hookAt(routine) instanceof LevelRoutines.BlockPort port) {
+            port.routine().run(c, entryEnd);
+            return;
+        }
         scramble(c);
         c.a[0] = entryEnd;
         call(c, routine);

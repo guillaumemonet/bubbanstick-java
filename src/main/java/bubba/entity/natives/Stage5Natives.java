@@ -26,6 +26,7 @@ final class Stage5Natives {
         r.put(0x3ae4, Stage5Natives::scrollLimit);
         r.put(0x3b04, Stage5Natives::setupScene);
         r.put(0x64e4, Stage5Natives::clearListFlags);
+        CommonNatives.register(r, 0x2f5c);
     }
 
     /**

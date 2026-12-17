@@ -433,23 +433,14 @@ public final class GameEmulator {
         cpu.restoreRegisters(regs);
         boolean go = bubba.game.MainLoop.frame(cpu);
         int diff = ram.firstDifference(orig);
-        int bad = -1;
-        int[] mine = cpu.saveRegisters();
-        for (int r = 0; r < 15 && go && origGo; r++) {
-            if (mine[r] != origRegs[r]) {
-                bad = r;
-                break;
-            }
-        }
         int[] st = bubba.game.Ports.STATS.computeIfAbsent(MAIN_LOOP, k -> new int[2]);
         st[0]++;
-        if (diff >= 0 || bad >= 0 || go != origGo) {
+        if (diff >= 0 || go != origGo) {
             st[1]++;
             if (!mainLoopReported) {
                 mainLoopReported = true;
-                System.err.printf("MAIN LOOP differs: memory $%X (before %02X 68k %02X java %02X)%s%s%n", diff,
+                System.err.printf("MAIN LOOP differs: memory $%X (before %02X 68k %02X java %02X)%s%n", diff,
                         diff >= 0 ? before[diff] & 0xff : 0, diff >= 0 ? orig[diff] & 0xff : 0, diff >= 0 ? ram.read8(diff) : 0,
-                        bad >= 0 ? String.format(", register %d 68k %X / java %X", bad, origRegs[bad], mine[bad]) : "",
                         go != origGo ? ", level end" : "");
             }
             ram.restore(orig);

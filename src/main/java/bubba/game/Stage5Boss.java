@@ -5,9 +5,7 @@ import bubba.world.Actor;
 import static bubba.game.Regs.*;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
+import bubba.entity.natives.NativeContext;
 
 /**
  * The final boss of stage 5 (level file "6"): the object-script natives of its parts. The parts
@@ -18,453 +16,226 @@ import java.util.Map;
  * $12356 is the end of the game: $108E9 set, then 1000 frames of the recorded exit walk
  * ($BDA1 / $BDA2), after which the level ends and the ending starts.
  * <p>
- * The routines are plain Java methods on the game memory; at each hook address a thin adapter
- * reads the input registers, calls them and leaves every register (d0-d7/a0-a6) with the final
- * value the original routine gives it.
+ * The routines are plain Java methods: the object and the script position in, the next script
+ * position out ({@link LevelRoutines}).
  */
 final class Stage5Boss {
 
-    private static final int[] ALL = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
     private static final int P0 = 0x10aea, P1 = 0x10aee, P2 = 0x10af2, P3 = 0x10af6, P4 = 0x10afa,
             BRAIN = 0x10afe, PHASE = 0x10ad6;
     /** The sequencer counter. */
     private static final int SEQUENCER = 0x10ada;
-    /** Bubba's x (16.16) at $10912, his y at $10916. */
-    private static final int HERO_X = 0x10912, HERO_Y = 0x10916;
     /** The boss energy (byte, in the brain). */
     private static final int ENERGY = 0x9d;
-    /** Returned by the methods choosing the next script when the script goes on (a4 unchanged). */
-    private static final int KEEP = 0;
+    /** The fields given a script: animation +$C, behaviour +$10. */
+    private static final int ANIMATION = 0x0c, BEHAVIOUR = 0x10;
 
     private Stage5Boss() {
     }
 
-    private static void add(Map<Integer, Ports.Port> m, int addr, M68k.Hook h) {
-        m.put(addr, new Ports.Port() {
-            @Override
-            public void run(M68k c) {
-                h.run(c);
+    static void register(LevelRoutines r) {
+        r.action(0x12356, (m, o) -> endOfGame(m));
+        r.particle(0x12414, (m, p) -> { // x + random -8..7, no callback
+            random(m);
+            m.write16(p + 0x38, m.read16(p + 0x38) + (m.read32(RND) & 0xf) - 8);
+            m.write32(p + 2, 0);
+        });
+        r.particle(0x124d2, (m, p) -> nearPart1(m, p, 0x1e));
+        r.particle(0x124d6, (m, p) -> nearPart1(m, p, 7));
+        r.action(0x1380e, (m, o) -> restoreSavedPosition(m));
+        r.script(0x148e2, Stage5Boss::spawnRandom);
+        r.action(0x14aba, Stage5Boss::newRandomFrame);
+        r.action(0x14b44, (m, o) -> leap(m, o, 1));
+        r.action(0x14b82, (m, o) -> leap(m, o, -1));
+        r.action(0x14bda, (m, o) -> atPart1(m, o, -0xf5));
+        r.action(0x14be0, (m, o) -> atPart1(m, o, 0x22));
+        r.script(0x14c36, (c, o, next) -> { // on part 1 (left or right of it), or the script waits
+            boolean left = (part(c.ram, P1).facing() & 0x80) != 0;
+            if ((c.ram.read8(0x10ad4) & 0x80) == 0) {
+                return left ? 0x14c2c : 0x14c22;
             }
-
-            @Override
-            public int[] outputs() {
-                return ALL;
-            }
+            atPart1(c.ram, o, left ? -0xf5 : 0x22);
+            return next;
         });
-    }
-
-    /** a4 = the next script, unless {@link #KEEP}. */
-    private static void jump(M68k c, int script) {
-        if (script != KEEP) {
-            c.a[4] = script;
-        }
-    }
-
-    static void register(Map<Integer, Ports.Port> m) {
-        add(m, 0x12356, c -> { // the end of the game
-            endOfGame(c.mem);
-            c.a[0] = 0xbda4;
+        r.action(0x14dbe, (m, o) -> { // at part 2's position
+            o.x(part(m, P2).x());
+            o.y(part(m, P2).y());
         });
-        add(m, 0x12414, c -> { // (a0): random x offset -8..7, no position
-            drawRandom(c, 1);
-            int dx = (c.d[1] & 0xf) - 8;
-            nudgeX(c.mem, c.mem.actor(c.a[0]), dx);
-            c.d[1] = sw(c.d[1], dx);
-        });
-        add(m, 0x12508, c -> nearPart1(c, 0x1e));
-        add(m, 0x12522, c -> nearPart1(c, 7));
-        add(m, 0x124d2, c -> {
-            nearPart1(c, 0x1e);
-            releaseUnlessFlag(c);
-        });
-        add(m, 0x124d6, c -> {
-            nearPart1(c, 7);
-            releaseUnlessFlag(c);
-        });
-        add(m, 0x1380E, c -> {
-            restoreSavedPosition(c.mem);
-            c.a[0] = 0x10a62;
-        });
-        add(m, 0x148e2, Stage5Boss::spawnRandom);
-        add(m, 0x14aba, c -> { // a new random frame (2, 4 or 6, not the current one)
-            GameMemory g = c.mem;
-            Actor obj = c.mem.actor(c.a[5]);
-            drawRandom(c, 0);
-            int current = obj.var();
-            int frame = newRandomFrame(g, obj, c.d[1]);
-            c.d[2] = sw(c.d[2], current);
-            c.d[1] = sw(c.d[1], frame + 0x104);
-        });
-        add(m, 0x14b44, c -> leap(c, false));
-        add(m, 0x14b82, c -> leap(c, true));
-        add(m, 0x14bda, c -> atPart1(c, 0xff0b));
-        add(m, 0x14be0, c -> atPart1(c, 0x22));
-        add(m, 0x14dbe, c -> c.a[0] = copyPositionOf(c.mem, c.mem.actor(c.a[5]), P2).address);
-        add(m, 0x14eba, c -> { // the parts gather on part 0 (x), 30 lower
-            GameMemory g = c.mem;
-            gatherOnPart0(g, c.mem.actor(c.a[5]));
-            c.a[1] = 0x14f1a;
-            c.a[2] = g.read32(P4);
-            belowPart0(c, P4);
-        });
-        add(m, 0x1505a, c -> belowPart0(c, P4));
-        add(m, 0x16628, c -> belowPart0(c, P3));
-        add(m, 0x1507c, c -> {
-            GameMemory g = c.mem;
-            setScript(g, P0, 0x10, 0x150a0);
-            Actor part4 = setScript(g, P4, 0xc, 0x152a6);
-            setScript(g, P4, 0x10, 0x152b2);
-            resetSequencer(g);
-            c.a[1] = part4.address;
-            c.a[0] = SEQUENCER;
-        });
+        r.script(0x14e46, Stage5Boss::sequencer);
+        r.action(0x1505a, (m, o) -> belowPart0(m, P4));
         for (int a : new int[]{0x15146, 0x15872, 0x15f88}) {
-            add(m, a, c -> flagBrainBeaten(c, 0x64));
+            r.action(a, (m, o) -> o.landed(brainBeaten(m) ? 0xff : 0));
         }
         for (int a : new int[]{0x161aa, 0x1635a}) {
-            add(m, a, c -> flagBrainBeaten(c, 0x46));
+            r.action(a, (m, o) -> o.var2Byte(brainBeaten(m) ? 0xff : 0));
         }
-        add(m, 0x16618, c -> flagBrainBeaten(c, 0x44));
-        add(m, 0x1529c, c -> {
-            c.mem.write8(PHASE, c.mem.actor(c.a[5]).landed());
-            c.a[0] = PHASE;
+        r.action(0x16618, (m, o) -> o.varByte(brainBeaten(m) ? 0xff : 0));
+        r.action(0x1529c, (m, o) -> m.write8(PHASE, o.landed()));
+        r.action(0x15440, (m, o) -> { // y speed -(4 - n), n (+$44) counting up
+            int n = o.varByte();
+            o.varByte(n + 1);
+            o.vy(-((4 - n) & 0xff) << 16);
         });
-        add(m, 0x15440, c -> { // y speed -(4 - n), n counting up
-            int n = c.mem.actor(c.a[5]).varByte();
-            c.d[1] = riseSpeed(c.mem, c.mem.actor(c.a[5]));
-            c.d[0] = sb(c.d[0], n);
+        r.action(0x154a2, (m, o) -> o.px(part(m, P4).px() + 6));
+        r.script(0x154d0, (c, o, next) -> // parts 0-2 to part 3's x
+                arrange(c.ram, o, next, P3, P0, P1, P2));
+        r.script(0x154e4, (c, o, next) -> // parts 0 and 2-4 to part 1's x
+                arrange(c.ram, o, next, P1, P0, P2, P3, P4));
+        r.script(0x15506, (c, o, next) -> // parts 1-4 to part 0's x
+                arrange(c.ram, o, next, P0, P1, P2, P3, P4));
+        r.script(0x155ee, (c, o, next) -> hitSparks(c.ram, o, next));
+        r.action(0x157c0, (m, o) -> o.var2Byte(part1LowAndFacing(part(m, P1)) ? 0xff : 0));
+        r.action(0x15882, (m, o) -> o.vx(o.vx() >> 1));
+        r.action(0x1588e, Stage5Boss::aimAtHero);
+        r.script(0x1592c, Stage5Boss::slowFall);
+        r.action(0x15948, (m, o) -> o.varLong(o.vy()));
+        r.action(0x159ec, Stage5Boss::choosePhase);
+        r.action(0x15b0c, (m, o) -> o.vx(o.vx() - (o.vx() >> 2)));
+        r.action(0x15f98, (m, o) -> // +$64 = parts 1 and 2 face different ways
+                o.landed(part(m, P1).facing() != part(m, P2).facing() ? 0xff : 0));
+        r.action(0x15fae, (m, o) -> part(m, BRAIN).byteAt(ENERGY, 0x78));
+        r.action(0x15fba, (m, o) -> {
+            setScript(m, P4, ANIMATION, 0x15fcc);
+            part(m, P4).animationCounters(0);
         });
-        add(m, 0x154a2, c -> {
-            GameMemory g = c.mem;
-            Actor part4 = g.actor(g.read32(P4));
-            int x = part4.px() + 6;
-            g.actor(c.a[5]).px(x);
-            c.a[0] = part4.address;
-            c.d[0] = sw(c.d[0], x);
+        r.action(0x15fec, (m, o) -> o.var(o.py()));
+        r.action(0x15ff4, (m, o) -> setY(o, o.var() << 16));
+        r.action(0x15250, (m, o) -> setY(o, 0x14b0000));
+        r.action(0x16786, (m, o) -> setY(o, 0x1770000));
+        r.action(0x166d2, (m, o) -> {
+            o.x(0x21a0000);
+            o.lastX(0x21a0000);
         });
-        add(m, 0x154d0, c -> { // parts 0-2 to part 3's x
-            GameMemory g = c.mem;
-            int x = g.actor(g.read32(P3)).x();
-            arrange(c, P0, 3, x);
-        });
-        add(m, 0x154e4, c -> { // part 0 then parts 2-4 to part 1's x
-            GameMemory g = c.mem;
-            int x = g.actor(g.read32(P1)).x();
-            moveX(g, g.actor(g.read32(P0)), x);
-            arrange(c, P2, 3, x);
-        });
-        add(m, 0x15506, c -> { // parts 1-4 to part 0's x
-            GameMemory g = c.mem;
-            int x = g.actor(g.read32(P0)).x();
-            arrange(c, P1, 4, x);
-        });
-        add(m, 0x155ee, Stage5Boss::hitSparks);
-        add(m, 0x1577e, c -> {
-            startScripts(c.mem, 0x157e6, 0x158ca);
-            c.a[1] = 0x158ca;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x157c0, c -> {
-            GameMemory g = c.mem;
-            Actor part1 = g.actor(g.read32(P1));
-            g.actor(c.a[5]).var2Byte(part1LowAndFacing(g, part1) ? 0xff : 0);
-            c.a[0] = part1.address;
-        });
-        add(m, 0x15882, c -> c.d[0] = halveSpeed(c.mem.actor(c.a[5]), 0x28));
-        add(m, 0x1588e, c -> { // x speed towards Bubba's x (kept within $1B0..$2B0)
-            c.d[0] = aimAtHero(c.mem, c.mem.actor(c.a[5]));
-            c.d[1] = 0xc;
-        });
-        add(m, 0x1592c, c -> {
-            jump(c, slowFall(c.mem, c.mem.actor(c.a[5])));
-            c.d[0] = c.mem.actor(c.a[5]).varLong();
-        });
-        add(m, 0x15948, c -> c.mem.actor(c.a[5]).varLong(c.mem.actor(c.a[5]).vy()));
-        add(m, 0x15950, c -> {
-            startScripts(c.mem, 0x15974, 0x15a58);
-            c.a[1] = 0x15a58;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x159ec, Stage5Boss::choosePhase);
-        add(m, 0x15ad0, c -> {
-            setScript(c.mem, P0, 0x10, 0x15ae0);
-            resetSequencer(c.mem);
-            c.a[1] = 0x15ae0;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x15b0c, c -> c.d[0] = slowDownX(c.mem, c.mem.actor(c.a[5])));
-        add(m, 0x15b18, c -> {
-            setScript(c.mem, P3, 0x10, 0x15b34);
-            setScript(c.mem, P4, 0x10, 0x15b44);
-            resetSequencer(c.mem);
-            c.a[1] = 0x15b44;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x15be2, c -> {
-            setScript(c.mem, P4, 0x10, 0x15bf2);
-            resetSequencer(c.mem);
-            c.a[1] = 0x15bf2;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x15c74, c -> { // parts 0-2 move with part 4 (y)
-            c.d[0] = followPart4Y(c.mem);
-            c.a[0] = P0 + 12;
-            c.a[1] = c.mem.read32(P2);
-            c.d[1] = 0xffff; // moveq #2 then dbra
-        });
-        add(m, 0x15c92, c -> {
-            GameMemory g = c.mem;
-            g.actor(c.a[5]).var2(0xffff);
-            setScript(g, P0, 0x10, 0x15cb4);
-            setScript(g, P3, 0x10, 0x16370);
-            resetSequencer(g);
-            c.a[1] = 0x16370;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x15f98, c -> { // +$64 = parts 1 and 2 face different ways
-            GameMemory g = c.mem;
-            int facing1 = g.actor(g.read32(P1)).facing();
-            Actor part2 = g.actor(g.read32(P2));
-            g.actor(c.a[5]).landed(facing1 != part2.facing() ? 0xff : 0);
-            c.d[0] = sb(c.d[0], facing1);
-            c.a[0] = part2.address;
-        });
-        add(m, 0x15fae, c -> {
-            Actor brain = c.mem.actor(c.mem.read32(BRAIN));
-            brain.byteAt(ENERGY, 0x78);
-            c.a[0] = brain.address;
-        });
-        add(m, 0x15fba, c -> {
-            Actor part4 = setScript(c.mem, P4, 0xc, 0x15fcc);
-            part4.animationCounters(0);
-            c.a[0] = part4.address;
-            c.a[1] = 0x15fcc;
-        });
-        add(m, 0x1576c, c -> { // part 4 follows part 0's y speed
-            GameMemory g = c.mem;
-            int speed = g.actor(g.read32(P0)).vy();
-            Actor part4 = g.actor(g.read32(P4));
-            part4.y(part4.y() + speed);
-            c.d[0] = speed;
-            c.a[0] = part4.address;
-        });
-        add(m, 0x15250, c -> setY(c.mem, c.mem.actor(c.a[5]), 0x14b0000));
-        add(m, 0x13e2a, c -> { // the held object +$44 released
-            int held = c.mem.actor(c.a[5]).varLong();
-            c.d[0] = held;
-            if (held != 0) {
-                c.mem.write8(held + 0x63, 0);
-                c.a[0] = held;
+        r.action(0x16a9c, Stage5Boss::moveToStart);
+        r.action(0x13e2a, (m, o) -> { // the held object +$44 released
+            if (o.varLong() != 0) {
+                m.actor(o.varLong()).kept(0);
             }
         });
-        add(m, 0x14c36, c -> { // on part 1 (left or right of it), or the script waits
-            GameMemory g = c.mem;
-            Actor part1 = g.actor(g.read32(P1));
-            boolean left = (part1.facing() & 0x80) != 0;
-            int flag = g.read8(0x10ad4);
-            c.a[0] = part1.address;
-            if ((flag & 0x80) != 0) {
-                atPart1(c, left ? 0xff0b : 0x22);
-            } else {
-                c.d[0] = sb(c.d[0], flag);
-                c.a[4] = left ? 0x14c2c : 0x14c22;
-            }
+        r.action(0x161de, (m, o) -> o.var2(drawRandomWord(m) & 1));
+        r.action(0x16202, (m, o) -> o.var2(drawRandomWord(m) & 3));
+        r.action(0x16460, (m, o) -> setScript(m, P4, ANIMATION, 0x1646e));
+        r.action(0x16ab8, (m, o) -> o.facing(part(m, P1).facing()));
+        r.action(0x16ad0, (m, o) -> { // the position kept
+            m.write16(0x10ade, o.px());
+            m.write16(0x10ae0, o.py());
         });
-        add(m, 0x16202, c -> {
-            drawRandomWords(c);
-            c.d[0] = sw(c.d[0], c.d[0] & 3);
-            c.mem.actor(c.a[5]).var2(c.d[0]);
-        });
-        add(m, 0x16e2c, c -> { // the carrier swings, Bubba moves with it
-            GameMemory g = c.mem;
-            Actor obj = c.mem.actor(c.a[5]);
-            jump(c, carrier(g, obj));
-            c.d[0] = obj.vx();
-            c.d[1] = obj.vy();
-            c.d[2] = sw(c.d[2], g.read16(0x1090e));
-            c.a[0] = HERO_Y;
-        });
-        add(m, 0x16f0e, c -> { // object $1C at Bubba's x
-            GameMemory g = c.mem;
-            Actor obj = c.mem.actor(c.a[5]);
-            int x = obj.px();
-            obj.px(g.bubba.px());
-            c.d[0] = 0x1c;
-            c.a[7] -= 2;
-            g.write16(c.a[7], x);
-            callKeeping345(c, 0x107b2);
-            g.actor(c.a[5]).px(g.read16(c.a[7]));
-            c.a[7] += 2;
-        });
-        add(m, 0x16f2c, c -> { // speed from the distance to Bubba (table $16F54)
-            GameMemory g = c.mem;
-            Actor obj = c.mem.actor(c.a[5]);
-            int distance = obj.px() - g.bubba.px();
-            if ((short) distance < 0) {
-                waitForHero(g, obj);
-                c.d[0] = sw(c.d[0], distance);
-                c.a[4] = 0x16ee4;
-                return;
-            }
-            int entry = speedEntry(g, (short) distance);
-            c.d[0] = setSwingSpeed(g, obj, g.read16(entry));
-            c.a[0] = entry;
-        });
-        add(m, 0x17020, c -> {
-            c.mem.write16(0x10adc, c.mem.read16(0x10adc) + 1);
-            c.a[0] = 0x10adc;
-        });
-        add(m, 0x1709e, c -> { // next position / frame of the table $170C6, until the end
-            int step = c.mem.read16(SEQUENCER);
-            jump(c, nextTablePosition(c.mem, c.mem.actor(c.a[5])));
-            c.d[0] = sw(c.d[0], step);
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x173f8, c -> {
-            GameMemory g = c.mem;
-            int flag = g.read8(0x10ad5);
-            c.d[0] = sb(c.d[0], flag);
-            if ((flag & 0x80) != 0) {
-                c.d[0] = sw(c.d[0], g.read16(0x10ade));
-            }
-            jump(c, waitForTurn(g, c.mem.actor(c.a[5])));
-        });
-        add(m, 0x17490, c -> {
-            GameMemory g = c.mem;
-            int n = g.read16(0x10ade);
-            int next = nextInRow(g, c.mem.actor(c.a[5]));
-            c.a[0] = 0x10ade;
-            if (next != KEEP) {
-                c.d[0] = sw(c.d[0], n);
-                c.a[4] = next;
-            } else {
-                int product = n * 0x16; // mulu
-                c.d[0] = sw(product, product + 0xb4);
-            }
-        });
-        add(m, 0x15fec, c -> c.mem.actor(c.a[5]).var(c.mem.actor(c.a[5]).py()));
-        add(m, 0x15ff4, c -> {
-            int y = c.mem.actor(c.a[5]).var() << 16;
-            setY(c.mem, c.mem.actor(c.a[5]), y);
-            c.d[0] = y;
-        });
-        add(m, 0x161de, c -> {
-            drawRandomWords(c);
-            c.d[0] = sw(c.d[0], c.d[0] & 1);
-            c.mem.actor(c.a[5]).var2(c.d[0]);
-        });
-        add(m, 0x162a0, c -> {
-            GameMemory g = c.mem;
-            g.actor(c.a[5]).animation(0x15644);
-            setScript(g, P2, 0x10, 0x162b8);
-            resetSequencer(g);
-            c.a[1] = 0x162b8;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x16460, c -> {
-            c.a[0] = setScript(c.mem, P4, 0xc, 0x1646e).address;
-            c.a[1] = 0x1646e;
-        });
-        add(m, 0x1648a, c -> {
-            GameMemory g = c.mem;
-            g.actor(c.a[5]).animation(0x154bc);
-            setScript(g, P1, 0x10, 0x164a8);
-            g.actor(c.a[5]).byteAt(ENERGY, 0x78);
-            resetSequencer(g);
-            c.a[1] = 0x164a8;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x166d2, c -> setX(c.mem, c.mem.actor(c.a[5]), 0x21a0000));
-        add(m, 0x166e2, c -> {
-            GameMemory g = c.mem;
-            g.actor(c.a[5]).animation(0x154c6);
-            setScript(g, P0, 0x10, 0x16706);
-            setScript(g, P3, 0x10, 0x16796);
-            resetSequencer(g);
-            c.a[1] = 0x16796;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x16786, c -> setY(c.mem, c.mem.actor(c.a[5]), 0x1770000));
-        add(m, 0x167f6, c -> {
-            GameMemory g = c.mem;
-            g.actor(c.a[5]).var2(0);
-            setScript(g, P0, 0x10, 0x16816);
-            setScript(g, P3, 0x10, 0x16a22);
-            resetSequencer(g);
-            c.a[1] = 0x16a22;
-            c.a[0] = SEQUENCER;
-        });
-        add(m, 0x16a9c, c -> {
-            int x = 0x2190000;
-            c.d[1] = moveToX(c.mem, c.mem.actor(c.a[5]), x);
-            c.d[0] = x;
-        });
-        add(m, 0x16ab8, c -> {
-            Actor part1 = c.mem.actor(c.mem.read32(P1));
-            c.mem.actor(c.a[5]).facing(part1.facing());
-            c.a[0] = part1.address;
-        });
-        add(m, 0x16ad0, c -> {
-            c.mem.write16(0x10ade, c.mem.actor(c.a[5]).px());
-            c.mem.write16(0x10ae0, c.mem.actor(c.a[5]).py());
-            c.a[0] = 0x10ae2;
-        });
-        add(m, 0x16c34, c -> {
-            c.mem.actor(c.a[5]).px(c.mem.read16(0x10ade));
-            c.mem.actor(c.a[5]).py(c.mem.read16(0x10ae0));
-        });
-        add(m, 0x16c42, c -> { // every part stops
-            stopAllParts(c.mem, c.mem.actor(c.a[5]));
-            c.a[4] = 0x16c70;
-            c.a[0] = P0 + 20;
-            c.a[1] = 0x16c64;
-            c.a[2] = c.mem.read32(P4);
-            c.d[0] = 0xffff; // moveq #4 then dbra
+        r.action(0x16c34, (m, o) -> { // and given back
+            o.px(m.read16(0x10ade));
+            o.py(m.read16(0x10ae0));
         });
     }
 
-    // ------------------------------------------------------------------ random generators
+    // ------------------------------------------------------------------ sequencer
 
     /**
-     * The generator inlined in $12414 / $14ABA / $14B44: d0 = the drawn long, d1 = the new long
-     * at $10894, a[reg] = $10894.
+     * $14E46: one step of the fight, by $10ADA (4 x its number): the scripts of the parts are
+     * changed together, then $10ADA is back to 0 (nothing to do) or at the next step.
      */
-    private static void drawRandom(M68k c, int reg) {
-        c.d[0] = random(c.mem);
-        c.d[1] = c.mem.read32(RND);
-        c.a[reg] = RND;
+    private static int sequencer(NativeContext c, Actor o, int next) {
+        GameMemory m = c.ram;
+        switch ((short) m.read16(SEQUENCER) >> 2) {
+            case 0 -> {
+            }
+            case 1 -> { // $14EA4
+                setScript(m, P0, ANIMATION, 0x14f82);
+                setScript(m, P0, BEHAVIOUR, 0x14fd0);
+                resetSequencer(m);
+            }
+            case 2 -> { // $14EBA: the parts gather on part 0 (x), 30 lower
+                gatherOnPart0(m, o);
+                belowPart0(m, P4);
+            }
+            case 3 -> { // $1507C
+                setScript(m, P0, BEHAVIOUR, 0x150a0);
+                setScript(m, P4, ANIMATION, 0x152a6);
+                setScript(m, P4, BEHAVIOUR, 0x152b2);
+                resetSequencer(m);
+            }
+            case 4 -> { // $1576C: part 4 follows part 0's y speed
+                Actor part4 = part(m, P4);
+                part4.y(part4.y() + part(m, P0).vy());
+            }
+            case 5 -> startScripts(m, 0x157e6, 0x158ca); // $1577E
+            case 6 -> startScripts(m, 0x15974, 0x15a58); // $15950
+            case 7 -> { // $15AD0
+                setScript(m, P0, BEHAVIOUR, 0x15ae0);
+                resetSequencer(m);
+            }
+            case 8 -> { // $15B18
+                setScript(m, P3, BEHAVIOUR, 0x15b34);
+                setScript(m, P4, BEHAVIOUR, 0x15b44);
+                resetSequencer(m);
+            }
+            case 9 -> { // $15BE2
+                setScript(m, P4, BEHAVIOUR, 0x15bf2);
+                resetSequencer(m);
+            }
+            case 10 -> followPart4Y(m); // $15C74
+            case 11 -> { // $15C92
+                o.var2(0xffff);
+                setScript(m, P0, BEHAVIOUR, 0x15cb4);
+                setScript(m, P3, BEHAVIOUR, 0x16370);
+                resetSequencer(m);
+            }
+            case 12 -> { // $1648A
+                o.animation(0x154bc);
+                setScript(m, P1, BEHAVIOUR, 0x164a8);
+                o.byteAt(ENERGY, 0x78);
+                resetSequencer(m);
+            }
+            case 13 -> belowPart0(m, P3); // $16628
+            case 14 -> { // $162A0
+                o.animation(0x15644);
+                setScript(m, P2, BEHAVIOUR, 0x162b8);
+                resetSequencer(m);
+            }
+            case 15 -> { // $166E2
+                o.animation(0x154c6);
+                setScript(m, P0, BEHAVIOUR, 0x16706);
+                setScript(m, P3, BEHAVIOUR, 0x16796);
+                resetSequencer(m);
+            }
+            case 16 -> { // $167F6
+                o.var2(0);
+                setScript(m, P0, BEHAVIOUR, 0x16816);
+                setScript(m, P3, BEHAVIOUR, 0x16a22);
+                resetSequencer(m);
+            }
+            case 17 -> { // $16C42: every part stops
+                stopAllParts(m, o);
+                return 0x16c70;
+            }
+            case 18 -> belowPart0(m, P4); // $1505A
+            default -> throw new IllegalStateException("boss sequence " + m.read16(SEQUENCER));
+        }
+        return next;
     }
 
-    /** The generator of $148E2 / $161DE / $16202 (a0 = $10894, movem.w: sign-extended d0-d3). */
-    private static void drawRandomWords(M68k c) {
-        GameMemory g = c.mem;
-        c.a[0] = RND;
-        int d0 = (short) g.read16(RND), d1 = (short) g.read16(RND + 2), d2 = (short) g.read16(RND + 4),
-                d3 = (short) g.read16(RND + 6);
-        d1 = sw(d1, d1 ^ d0);
-        d2 = sw(d2, d2 ^ d1);
-        d3 = sw(d3, d3 ^ d2);
-        d3 = rorw(d3);
-        d0 = sw(d0, d0 ^ d3);
-        d2 = sw(d2, d2 + d0);
-        d1 = sw(d1, d1 - d3);
+    /** The generator of $148E2 / $161DE / $16202, as four words; returns the first. */
+    private static int drawRandomWord(GameMemory g) {
+        int d0 = g.read16(RND), d1 = g.read16(RND + 2), d2 = g.read16(RND + 4), d3 = g.read16(RND + 6);
+        d1 ^= d0;
+        d2 ^= d1;
+        d3 = rorw(d3 ^ d2);
+        d0 ^= d3;
         g.write16(RND, d0);
-        g.write16(RND + 2, d1);
-        g.write16(RND + 4, d2);
+        g.write16(RND + 2, d1 - d3);
+        g.write16(RND + 4, d2 + d0);
         g.write16(RND + 6, d3);
-        c.d[0] = d0;
-        c.d[1] = d1;
-        c.d[2] = d2;
-        c.d[3] = d3;
+        return d0;
     }
 
     // ------------------------------------------------------------------ helpers
 
-    /** The part whose address is kept at {@code ptr}: its script field {@code off} = script. */
-    private static Actor setScript(GameMemory g, int ptr, int off, int script) {
-        Actor part = g.actor(g.read32(ptr));
-        part.longAt(off, script);
-        return part;
+    /** The part whose address is kept at {@code ptr}. */
+    private static Actor part(GameMemory g, int ptr) {
+        return g.actor(g.read32(ptr));
+    }
+
+    /** The part at {@code ptr}: its script field {@code off} = script. */
+    private static void setScript(GameMemory g, int ptr, int off, int script) {
+        part(g, ptr).longAt(off, script);
     }
 
     /** 0x14E9C. */
@@ -474,70 +245,42 @@ final class Stage5Boss {
 
     /** Part 0's script +$10 and part 4's, their +$4E / +$4C cleared, the sequencer reset. */
     private static void startScripts(GameMemory g, int part0Script, int part4Script) {
-        setScript(g, P0, 0x10, part0Script);
-        Actor part4 = setScript(g, P4, 0x10, part4Script);
-        part4.step(0);
-        part4.loop(0);
+        setScript(g, P0, BEHAVIOUR, part0Script);
+        setScript(g, P4, BEHAVIOUR, part4Script);
+        part(g, P4).step(0);
+        part(g, P4).loop(0);
         resetSequencer(g);
     }
 
-    /** x (16.16) at +2, the move in the x speed +$28; returns the speed. */
-    private static int moveX(GameMemory g, Actor obj, int x) {
-        int speed = x - obj.x();
-        obj.vx(speed);
+    /** x (16.16) at +2, the move in the x speed +$28. */
+    private static void moveX(Actor obj, int x) {
+        obj.vx(x - obj.x());
         obj.x(x);
-        return speed;
     }
 
-    /** y (16.16) at +6, the move in the y speed +$2C; returns the speed. */
-    private static int moveY(GameMemory g, Actor obj, int y) {
-        int speed = y - obj.y();
-        obj.vy(speed);
+    /** y (16.16) at +6, the move in the y speed +$2C. */
+    private static void moveY(Actor obj, int y) {
+        obj.vy(y - obj.y());
         obj.y(y);
-        return speed;
     }
 
-    /**
-     * $16A9C: x = {@code x}, the start x +$20 too, the x speed +$28 = old x - x (the move
-     * reversed); returns that speed.
-     */
-    private static int moveToX(GameMemory g, Actor obj, int x) {
-        int speed = obj.x() - x;
-        obj.vx(speed);
-        obj.x(x);
-        obj.lastX(x);
-        return speed;
-    }
-
-    /** x and the start x +$20. */
-    private static void setX(GameMemory g, Actor obj, int x) {
+    /** $16A9C: x = $219, the start x +$20 too, the x speed +$28 = old x - x (the move reversed). */
+    private static void moveToStart(GameMemory g, Actor obj) {
+        int x = 0x2190000;
+        obj.vx(obj.x() - x);
         obj.x(x);
         obj.lastX(x);
     }
 
     /** y and the start y +$24. */
-    private static void setY(GameMemory g, Actor obj, int y) {
+    private static void setY(Actor obj, int y) {
         obj.y(y);
         obj.lastY(y);
     }
 
+    /** {@code divs.w}: the quotient, a signed word. */
     private static int divs(int dividend, int divisor) {
-        int q = dividend / (short) divisor, r = dividend % (short) divisor;
-        return (r << 16) | (q & 0xffff);
-    }
-
-    /** The calls to 0x107B2 of $16F0E: a3, a4, a5 saved around (movem.l on the stack). */
-    private static void callKeeping345(M68k c, int routine) {
-        GameMemory g = c.mem;
-        c.a[7] -= 12;
-        g.write32(c.a[7], c.a[3]);
-        g.write32(c.a[7] + 4, c.a[4]);
-        g.write32(c.a[7] + 8, c.a[5]);
-        Calls.call(c, routine);
-        c.a[3] = g.read32(c.a[7]);
-        c.a[4] = g.read32(c.a[7] + 4);
-        c.a[5] = g.read32(c.a[7] + 8);
-        c.a[7] += 12;
+        return (short) (dividend / divisor);
     }
 
     // ------------------------------------------------------------------ routines
@@ -549,12 +292,6 @@ final class Stage5Boss {
         g.write16(0xbda2, 1000);
     }
 
-    /** $12414: +$38 += dx, no position. */
-    private static void nudgeX(GameMemory g, Actor obj, int dx) {
-        obj.animationReturnLow(obj.animationReturnLow() + dx);
-        obj.x(0);
-    }
-
     /** $1380E: $10A60 = $40, $10A62 = the word $12D58, $1089C = the long $12D5A. */
     private static void restoreSavedPosition(GameMemory g) {
         g.write16(0x10a60, 0x40);
@@ -563,108 +300,55 @@ final class Stage5Boss {
     }
 
     /** $148E2: one time in 5, a new object $9A-$9D (in turn), the script waiting at $14930. */
-    private static void spawnRandom(M68k c) {
-        GameMemory g = c.mem;
-        drawRandomWords(c);
-        if ((c.d[0] & 0xffff) >= 0x3333) {
-            return;
+    private static int spawnRandom(NativeContext c, Actor obj, int next) {
+        if (drawRandomWord(c.ram) >= 0x3333) {
+            return next;
         }
-        Actor obj = c.mem.actor(c.a[5]);
         int slot = obj.var2();
-        c.d[0] = sw(c.d[0], 0x9a + slot);
-        int next = (slot + 1) & 0xffff;
-        c.d[1] = (short) next >= 4 ? 0 : sw(c.d[1], next);
-        obj.var2(c.d[1]);
-        push(c, c.a[4]);
-        push(c, c.a[5]);
-        Calls.call(c, 0x107b2);
-        c.a[5] = pop(c);
-        c.a[4] = pop(c);
-        g.actor(c.a[5]).animationReturn(c.a[4]);
-        c.a[4] = 0x14930;
+        obj.var2((short) (slot + 1) >= 4 ? 0 : slot + 1);
+        c.spawn(obj, 0x9a + slot);
+        obj.animationReturn(next);
+        return 0x14930;
     }
 
     /** $14ABA: +$44 = a random frame 2, 4 or 6 other than the current one, +$A its image. */
-    private static int newRandomFrame(GameMemory g, Actor obj, int rnd) {
+    private static void newRandomFrame(GameMemory g, Actor obj) {
+        random(g);
         int current = obj.var();
-        int frame = rnd & 0xffff;
-        for (int guard = 0; guard < 16; guard++) {
-            frame &= 6;
-            if (frame != 0 && frame != current) {
-                break;
-            }
-            frame = (frame - 6) & 0xffff;
+        int frame = g.read32(RND) & 6;
+        while (frame == 0 || frame == current) {
+            frame = (frame - 6) & 6;
         }
         obj.var(frame);
         obj.sprite(frame + 0x104);
-        return frame;
     }
 
-    /** $14B44 / $14B82: random speed, x $50000-$8C000 (to the left when d2 < 0), y up. */
-    private static void leap(M68k c, boolean left) {
-        c.d[2] = left ? -1 : 0;
-        drawRandom(c, 0);
-        int vx = (c.d[0] & 0x3c000) + 0x50000;
-        if (left) {
-            vx = -vx;
-        }
-        int vy = -((c.d[1] & 0x1f000) + 0x40000);
-        c.mem.actor(c.a[5]).vx(vx);
-        c.mem.actor(c.a[5]).vy(vy);
-        c.d[0] = vx;
-        c.d[1] = vy;
+    /** $14B44 / $14B82: random speed, x 5 to 8.75 (to the left when side < 0), y up 4 to 5.9. */
+    private static void leap(GameMemory g, Actor obj, int side) {
+        obj.vx(side * ((random(g) & 0x3c000) + 0x50000));
+        obj.vy(-((g.read32(RND) & 0x1f000) + 0x40000));
     }
 
     /**
-     * The words {@code xField} / {@code yField} of o = part 1's position + (dx, -18); returns the y
-     * written.
+     * $124D2 / $124D6: the particle at part 1's position + (dx, -18); unless $10AD4 is negative
+     * it is then released: +$40 = 0, motion $16DB4, no callback.
      */
-    private static int placeByPart1(Actor part1, Actor o, int xField, int yField, int dx) {
-        o.wordAt(xField, part1.px() + dx);
-        int y = (part1.py() - 18) & 0xffff;
-        o.wordAt(yField, y);
-        return y;
-    }
-
-    /** $12508 / $12522: (a0) +$38/+$3C = part 1's position + (dx, -18). */
-    private static void nearPart1(M68k c, int dx) {
-        Actor part1 = c.mem.actor(c.mem.read32(P1));
-        c.d[0] = 0xffff0000 | placeByPart1(part1, c.mem.actor(c.a[0]), 0x38, 0x3c, dx);
-        c.a[1] = part1.address;
+    private static void nearPart1(GameMemory g, int p, int dx) {
+        Actor part1 = part(g, P1);
+        g.write16(p + 0x38, part1.px() + dx);
+        g.write16(p + 0x3c, part1.py() - 18);
+        if ((g.read8(0x10ad4) & 0x80) == 0) {
+            g.write16(p + 0x40, 0);
+            g.write32(p + 0x14, 0x16db4);
+            g.write32(p + 2, 0);
+        }
     }
 
     /** $14BDA / $14BE0: the object at part 1's position + (dx, -18). */
-    private static void atPart1(M68k c, int dx) {
-        Actor part1 = c.mem.actor(c.mem.read32(P1));
-        c.d[0] = 0xffff0000 | placeByPart1(part1, c.mem.actor(c.a[5]), 2, 6, dx);
-        c.a[0] = part1.address;
-    }
-
-    /** $124D8 adapter: d0.b = the flag, a1 = $16DB4 when released. */
-    private static void releaseUnlessFlag(M68k c) {
-        c.d[0] = sb(c.d[0], c.mem.read8(0x10ad4));
-        if (releaseUnlessHeld(c.mem, c.a[0])) {
-            c.a[1] = 0x16db4;
-        }
-    }
-
-    /** $124D8: unless $10AD4 is negative, the record +$40 = 0 and its script $16DB4, at rest. */
-    private static boolean releaseUnlessHeld(GameMemory g, int rec) {
-        if ((g.read8(0x10ad4) & 0x80) != 0) {
-            return false;
-        }
-        g.write16(rec + 0x40, 0);
-        g.write32(rec + 0x14, 0x16db4);
-        g.write32(rec + 2, 0);
-        return true;
-    }
-
-    /** $14DBE: the object at the position of the part kept at {@code ptr}; returns the part. */
-    private static Actor copyPositionOf(GameMemory g, Actor obj, int ptr) {
-        Actor part = g.actor(g.read32(ptr));
-        obj.x(part.x());
-        obj.y(part.y());
-        return part;
+    private static void atPart1(GameMemory g, Actor obj, int dx) {
+        Actor part1 = part(g, P1);
+        obj.px(part1.px() + dx);
+        obj.py(part1.py() - 18);
     }
 
     /**
@@ -688,352 +372,132 @@ final class Stage5Boss {
         }
     }
 
-    /** $1505A / $16628 adapter: a0 = the part, d0 = its y speed, d1 = its old y. */
-    private static void belowPart0(M68k c, int ptr) {
-        GameMemory g = c.mem;
-        int y = g.actor(g.read32(P0)).y() + 0x200000;
-        Actor part = g.actor(g.read32(ptr));
-        c.d[1] = part.y();
-        c.d[0] = moveY(g, part, y);
-        c.a[0] = part.address;
+    /** $1505A / $16628: the part at {@code ptr} 32 lines below part 0. */
+    private static void belowPart0(GameMemory g, int ptr) {
+        moveY(part(g, ptr), part(g, P0).y() + 0x200000);
     }
 
-    /** $15146...: {@code field} = $FF when the brain's energy is $6C or below. */
-    private static void flagBrainBeaten(M68k c, int field) {
-        Actor brain = c.mem.actor(c.mem.read32(BRAIN));
-        c.mem.actor(c.a[5]).byteAt(field, brainBeaten(c.mem, brain) ? 0xff : 0);
-        c.a[0] = brain.address;
+    /** $15146...: the brain's energy is $6C or below. */
+    private static boolean brainBeaten(GameMemory g) {
+        return (byte) part(g, BRAIN).byteAt(ENERGY) <= 0x6c;
     }
 
-    private static boolean brainBeaten(GameMemory g, Actor brain) {
-        return (byte) brain.byteAt(ENERGY) <= 0x6c;
-    }
-
-    /** $15440: y speed -(4 - n), n (+$44) counting up; returns the speed. */
-    private static int riseSpeed(GameMemory g, Actor obj) {
-        int n = obj.varByte();
-        obj.varByte(n + 1);
-        int speed = (-((4 - n) & 0xff) & 0xffff) << 16;
-        obj.vy(speed);
-        return speed;
-    }
-
-    /** The final registers of $15514, for the adapter. */
-    private record Arranged(int d0, int d1, int d2, int d3, int d4, Actor ref) {
-    }
-
-    /** $15514 adapter (a2 = part 0 on entry), then $155EE. */
-    private static void arrange(M68k c, int list, int count, int x) {
-        GameMemory g = c.mem;
-        Arranged r = arrangeParts(g, c.mem.actor(c.a[5]), list, count, x);
-        c.d[0] = r.d0();
-        c.d[1] = r.d1();
-        c.d[2] = r.d2();
-        c.d[3] = r.d3();
-        c.d[4] = r.d4();
-        c.a[2] = r.ref().address;
-        c.a[1] = g.read32(P1);
-        c.a[0] = g.read32(P0);
-        hitSparks(c);
+    /** $154D0 / $154E4 / $15506: {@code parts} to the x of the part {@code on}, the column, then $155EE. */
+    private static int arrange(GameMemory g, Actor obj, int next, int on, int... parts) {
+        int x = part(g, on).x();
+        for (int ptr : parts) {
+            moveX(part(g, ptr), x);
+        }
+        stackParts(g, obj);
+        return hitSparks(g, obj, next);
     }
 
     /**
-     * $15514...: the {@code count} parts listed from {@code list} to x, then the column below
-     * part 0: part 1 30 lower, a reference part (by the mode +$46: 0 = part 3 at most $7F
-     * below part 1; > 0 = part 4 at most $54 below; < 0 = part 3 at most $38 below) pulled
-     * up if too far, part 2 (and part 3, or part 4 under part 3 in mode < 0) spread evenly
-     * between; the object on part 0, its +$1A = the reference's y - part 0's - its +$16.
+     * $15514: the column below part 0: part 1 30 lower, a reference part (by the mode +$46: 0 =
+     * part 3 at most $7F below part 1; > 0 = part 4 at most $54 below; < 0 = part 3 at most
+     * $38 below) pulled up if too far, part 2 (and part 3, or part 4 under part 3 in mode < 0)
+     * spread evenly between; the object on part 0, its +$1A = the last y - part 0's - its +$16.
      */
-    private static Arranged arrangeParts(GameMemory g, Actor obj, int list, int count, int x) {
-        for (int i = 0; i < count; i++) {
-            moveX(g, g.actor(g.read32(list + 4 * i)), x);
+    private static void stackParts(GameMemory g, Actor obj) {
+        Actor part0 = part(g, P0), part1 = part(g, P1), part3 = part(g, P3), part4 = part(g, P4);
+        moveY(part1, part0.y() + 0x1e0000);
+        int mode = (short) obj.var2();
+        int maxGap = mode == 0 ? 0x7f0000 : mode > 0 ? 0x540000 : 0x380000;
+        Actor ref = mode > 0 ? part4 : part3;
+        int top = part1.y();
+        int gap = ref.y() - top;
+        if (gap > maxGap) {
+            ref.y(ref.y() - (gap - maxGap));
+            gap = maxGap;
         }
-        Actor part0 = g.actor(g.read32(P0));
-        Actor part1 = g.actor(g.read32(P1));
-        moveY(g, part1, part0.y() + 0x1e0000);
-        int maxGap = 0x540000, parts = 3;
-        Actor ref = part0;
-        short mode = (short) obj.var2();
-        boolean viaPart3;
-        if (mode == 0) {
-            maxGap = 0x7f0000;
-            viaPart3 = true;
+        int step = divs((short) (gap >> 8), mode > 0 ? 3 : 2) << 8;
+        moveY(part(g, P2), top + step);
+        if (mode < 0) {
+            moveY(part4, part3.y() + 0x180000);
         } else {
-            ref = g.actor(g.read32(P4));
-            viaPart3 = mode < 0;
-            if (viaPart3) {
-                maxGap = 0x380000;
-            }
+            moveY(part3, top + 2 * step);
         }
-        if (viaPart3) {
-            ref = g.actor(g.read32(P3));
-            parts = 2;
-        }
-        int gap = ref.y();
-        int top = g.actor(g.read32(P1)).y();
-        gap -= top;
-        int excess = gap - maxGap;
-        if (gap > maxGap) { // sub.l / ble: the signed comparison (with overflow)
-            gap -= excess;
-            ref.y(ref.y() - excess);
-        }
-        int step = (short) divs((short) (gap >> 8), parts) << 8;
-        int y = top + step;
-        int speed = moveY(g, g.actor(g.read32(P2)), y);
-        Actor last = g.actor(g.read32(P3));
-        int add = step;
-        if ((short) obj.var2() < 0) {
-            y = 0;
-            add = last.y() + 0x180000;
-            last = g.actor(g.read32(P4));
-        }
-        y += add;
-        speed = moveY(g, last, y);
-        int height = sw(y, ref.py());
-        part0 = g.actor(g.read32(P0));
         obj.px(part0.px());
         obj.py(part0.py());
-        height = sw(height, height - part0.py());
-        height = sw(height, height - obj.boxY());
-        obj.boxHeight(height);
-        return new Arranged(height, add, speed, parts, maxGap, ref);
+        obj.boxHeight(ref.py() - part0.py() - obj.boxY());
     }
 
     /** $155EE: in state 7, the script waits at $1563C; sparks $AF and $B0 at the hit point $12D5E. */
-    private static void hitSparks(M68k c) {
-        GameMemory g = c.mem;
-        Actor obj = c.mem.actor(c.a[5]);
+    private static int hitSparks(GameMemory g, Actor obj, int next) {
         if (obj.timer() != 7) {
-            return;
+            return next;
         }
-        obj.animationReturn(c.a[4]);
-        c.a[4] = 0x1563c;
-        c.d[0] = g.read32(0x12d5e);
-        if (c.d[0] == 0) {
-            return;
+        obj.animationReturn(next);
+        if (g.read32(0x12d5e) != 0) {
+            int x = obj.px(), y = obj.py();
+            obj.px(g.read16(0x12d5e));
+            obj.py(g.read16(0x12d60));
+            g.write32(0x12d5e, 0);
+            ObjectLoop.effect(g, obj, 0xaf);
+            ObjectLoop.effect(g, obj, 0xb0);
+            obj.py(y);
+            obj.px(x);
         }
-        push(c, c.a[4]);
-        push(c, obj.address);
-        c.a[7] -= 2;
-        g.write16(c.a[7], obj.px());
-        c.a[7] -= 2;
-        g.write16(c.a[7], obj.py());
-        obj.px(g.read16(0x12d5e));
-        obj.py(g.read16(0x12d60));
-        g.write32(0x12d5e, 0);
-        c.a[0] = 0x12d5e;
-        c.d[0] = sw(c.d[0], 0xaf);
-        ObjectLoop.effect(g, c.mem.actor(c.a[5]), 0xaf);
-        c.d[0] = sw(c.d[0], 0xb0);
-        ObjectLoop.effect(g, c.mem.actor(c.a[5]), 0xb0);
-        g.actor(c.a[5]).py(g.read16(c.a[7]));
-        c.a[7] += 2;
-        g.actor(c.a[5]).px(g.read16(c.a[7]));
-        c.a[7] += 2;
-        c.a[5] = pop(c);
-        c.a[4] = pop(c);
+        return 0x1563c;
     }
 
     /** $157C0: part 1 is low (+$86 below -$16) exactly when it faces right (+$30 positive). */
-    private static boolean part1LowAndFacing(GameMemory g, Actor part1) {
+    private static boolean part1LowAndFacing(Actor part1) {
         boolean low = (short) part1.dx() < -0x16;
         boolean left = (part1.facing() & 0x80) != 0;
         return left == low;
     }
 
-    /** $15882: the long field halved (asr); returns it. */
-    private static int halveSpeed(Actor obj, int field) {
-        int v = obj.longAt(field) >> 1;
-        obj.longAt(field, v);
-        return v;
-    }
-
-    /** $1588E: x speed towards Bubba's x (kept within $1B0..$2B0), over 24 steps; returns it. */
-    private static int aimAtHero(GameMemory g, Actor obj) {
-        int hero = g.bubba.x();
-        int x = (short) (hero >>> 16);
-        if (x <= 0x1b0) {
-            x = 0x1b0;
-        } else if (x >= 0x2b0) {
-            x = 0x2b0;
-        }
-        int target = (x << 16) | (hero & 0xffff);
+    /** $1588E: x speed towards Bubba's x (kept within $1B0..$2B0), over 24 steps. */
+    private static void aimAtHero(GameMemory g, Actor obj) {
+        int x = Math.max(0x1b0, Math.min(0x2b0, (short) g.bubba.px()));
+        int target = x << 16 | g.bubba.x() & 0xffff;
         int distance = target - obj.x() - 0x160000;
-        int speed = (short) divs((short) (distance >> 12), 0x18) << 12;
-        obj.vx(speed);
-        return speed;
+        obj.vx(divs((short) (distance >> 12), 24) << 12);
     }
 
     /** $1592C: +$44 halved; once at -1.0 or less it is the y speed and the script $15902. */
-    private static int slowFall(GameMemory g, Actor obj) {
-        int v = halveSpeed(obj, 0x44);
-        if (v <= -0x10000) {
-            obj.vy(v);
-            return 0x15902;
+    private static int slowFall(NativeContext c, Actor obj, int next) {
+        int v = obj.varLong() >> 1;
+        obj.varLong(v);
+        if (v > -0x10000) {
+            return next;
         }
-        return KEEP;
+        obj.vy(v);
+        return 0x15902;
     }
 
-    /** $159EC adapter: the registers as the table scan leaves them. */
-    private static void choosePhase(M68k c) {
-        GameMemory g = c.mem;
-        Actor obj = c.mem.actor(c.a[5]);
-        if (brainBeaten(g, g.actor(g.read32(BRAIN)))) {
+    /** $159EC: the phase: 3 when the brain is beaten, 2 when the object is in one of the x ranges. */
+    private static void choosePhase(GameMemory g, Actor obj) {
+        if (brainBeaten(g)) {
             g.write8(PHASE, 3);
-            c.a[0] = PHASE;
-            return;
-        }
-        int x = obj.px();
-        int index = xRangeIndex(g, x);
-        int scanned = index < 0 ? 2 : index;
-        int range = g.read32(X_RANGES + 4 * scanned);
-        c.d[2] = (short) range >= (short) x ? swap(range) : range;
-        c.d[1] = sw(c.d[1], x);
-        if (index >= 0) {
+        } else if (inXRange(g, obj.px())) {
             g.write8(PHASE, 2);
-            c.d[0] = 2 - index;
-            c.a[0] = PHASE;
-        } else {
-            c.d[0] = 0xffff; // moveq #2 then dbra
-            c.a[0] = X_RANGES + 12;
         }
     }
 
     /** $15A28: three x ranges (long = min word, max word). */
     private static final int X_RANGES = 0x15a28;
 
-    /** $159EC: the index of the first range of $15A28 holding x, or -1. */
-    private static int xRangeIndex(GameMemory g, int x) {
+    /** $159EC: x is in one of the ranges $15A28. */
+    private static boolean inXRange(GameMemory g, int x) {
         for (int i = 0; i < 3; i++) {
-            int range = g.read32(X_RANGES + 4 * i);
-            if ((short) range >= (short) x && (short) (range >>> 16) <= (short) x) {
-                return i;
+            int range = X_RANGES + 4 * i;
+            if ((short) g.read16(range) <= (short) x && (short) x <= (short) g.read16(range + 2)) {
+                return true;
             }
         }
-        return -1;
+        return false;
     }
 
-    /** $15B0C: the x speed loses a quarter; returns the quarter. */
-    private static int slowDownX(GameMemory g, Actor obj) {
-        int quarter = obj.vx() >> 2;
-        obj.vx(obj.vx() - quarter);
-        return quarter;
-    }
-
-    /** $15C74: parts 0-2 move by part 4's y speed (returned). */
-    private static int followPart4Y(GameMemory g) {
-        int speed = g.actor(g.read32(P4)).vy();
-        for (int i = 0; i < 3; i++) {
-            Actor part = g.actor(g.read32(P0 + 4 * i));
+    /** $15C74: parts 0-2 move by part 4's y speed. */
+    private static void followPart4Y(GameMemory g) {
+        int speed = part(g, P4).vy();
+        for (int ptr : new int[]{P0, P1, P2}) {
+            Actor part = part(g, ptr);
             part.vy(speed);
             part.y(part.y() + speed);
         }
-        return speed;
-    }
-
-    /**
-     * $16E2C: an object carrying Bubba swings around ($6C, $A2): on each axis the speed grows by
-     * $8000 towards the centre, halved when the side changes; it stops (+$32 / +$33) once slow.
-     * Bubba moves with it. The script $16EF2 when both axes have stopped.
-     */
-    private static int carrier(GameMemory g, Actor obj) {
-        swing(g, obj, 0x32, 2, 0x6c, 0x44, 0x28);
-        swing(g, obj, 0x33, 6, 0xa2, 0x46, 0x2c);
-        int vx = obj.vx();
-        int vy = obj.vy();
-        obj.x(obj.x() + vx);
-        obj.y(obj.y() + vy);
-        g.bubba.x(g.bubba.x() + vx);
-        g.write16(0x1090e, obj.py() - g.bubba.py());
-        g.write8(0x108c2, 0xff);
-        return obj.animationLoop() == 0xffff ? 0x16ef2 : KEEP;
-    }
-
-    private static void swing(GameMemory g, Actor obj, int stop, int pos, int centre, int side, int speed) {
-        if (obj.byteAt(stop) != 0) {
-            obj.longAt(speed, 0);
-            return;
-        }
-        int offset = (obj.wordAt(pos) - centre) & 0xffff;
-        int pull = (short) offset >= 0 ? -0x8000 : 0x8000;
-        if ((short) (obj.wordAt(side) ^ offset) < 0) { // the side changed
-            obj.longAt(speed, obj.longAt(speed) >> 1); // asr.w / roxr.w
-            int v = (short) obj.wordAt(speed);
-            if (v < 0) {
-                v = (short) -v;
-            }
-            obj.byteAt(stop, v <= 1 ? 0xff : 0); // subq.w #1 / sle (with overflow)
-        }
-        obj.wordAt(side, offset);
-        obj.longAt(speed, obj.longAt(speed) + pull);
-    }
-
-    /** $16F2C (Bubba to the right): no swing, +$44 = $FFFF. */
-    private static void waitForHero(GameMemory g, Actor obj) {
-        obj.animationLoop(0);
-        obj.varLong(0xffff);
-    }
-
-    /** $16F54: (distance word, speed word) pairs; the address of the speed for the distance. */
-    private static int speedEntry(GameMemory g, int distance) {
-        int a = 0x16f54;
-        for (int guard = 0; guard < 0x8000; guard++) {
-            boolean ge = distance >= (short) g.read16(a);
-            a += 4;
-            if (!ge) {
-                break;
-            }
-        }
-        return a - 2;
-    }
-
-    /** $16F2C: swing speeds +$90 = 2 * speed, +$8C = -(it); returns +$8C. */
-    private static int setSwingSpeed(GameMemory g, Actor obj, int speed) {
-        int v = ((speed * 2) & 0xffff) << 16;
-        obj.maxVx(v);
-        obj.minVx(-v);
-        return -v;
-    }
-
-    /** $1709E: y $10, the next position / frame of the table $170C6, the script $170E6 at the end. */
-    private static int nextTablePosition(GameMemory g, Actor obj) {
-        obj.py(0x10);
-        int step = g.read16(SEQUENCER);
-        if (step == 0x20) {
-            return 0x170e6;
-        }
-        g.write16(SEQUENCER, step + 4);
-        obj.px(g.read16(0x170c6 + (short) step));
-        obj.sprite(g.read16(0x170c8 + (short) step));
-        return KEEP;
-    }
-
-    /** $173F8: the script $173B6 when $10AD5 is set (when negative: and $10ADE is this one's +$44). */
-    private static int waitForTurn(GameMemory g, Actor obj) {
-        byte flag = (byte) g.read8(0x10ad5);
-        if (flag == 0) {
-            return KEEP;
-        }
-        if (flag < 0 && g.read16(0x10ade) != obj.var()) {
-            return KEEP;
-        }
-        return 0x173b6;
-    }
-
-    /**
-     * $17490: the next of a row: +$44 = ++$10ADE, x = n * $16 + $B4, y 0; the script $173F6
-     * once $10ADE reaches $108C0.
-     */
-    private static int nextInRow(GameMemory g, Actor obj) {
-        int n = g.read16(0x10ade);
-        if ((short) n >= (short) g.read16(0x108c0)) {
-            return 0x173f6;
-        }
-        g.write16(0x10ade, n + 1);
-        obj.var(g.read16(0x10ade));
-        obj.px(n * 0x16 + 0xb4);
-        obj.py(0);
-        return KEEP;
     }
 
     /** $16C42: no script for the object, every part to the script $16C64, no +$10. */

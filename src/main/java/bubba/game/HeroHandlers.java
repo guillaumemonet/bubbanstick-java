@@ -981,16 +981,15 @@ final class HeroHandlers {
         offset = sw(offset, offset + 2 * col);
         int columns = (x & 0xf) != 0 ? 2 : 1; // dbne count
         int map = offset + m.map.cells();
-        int attrs = m.map.blocks();
         int index = offset;
         for (int i = columns; i >= 0; i--) {
-            index = sw(index, r16(map));
+            index = sw(index, m.levelMap.cellAt(map));
             map += 2;
-            if ((r8(attrs + index + 1) & 1) != 0) {
+            if ((m.blocks.attributesLow(index) & 1) != 0) {
                 return true;
             }
-            index = sw(index, r16(map - 2 + (short) width));
-            if ((r8(attrs + index + 1) & 1) != 0) {
+            index = sw(index, m.levelMap.cellAt(map - 2 + (short) width));
+            if ((m.blocks.attributesLow(index) & 1) != 0) {
                 return true;
             }
         }
@@ -1814,10 +1813,10 @@ final class HeroHandlers {
         int width = m.level.rowBytes();
         int offset = (row & 0xffff) * width;
         offset = sw(offset, offset + 2 * col); // add.w on the mulu long, used whole
-        int map = m.map.cells(), attrs = m.map.blocks();
+        int map = m.map.cells();
         // the sub-state (d1) is the column offset when the action is not taken
         sub = (short) (2 * col);
-        if (r16(attrs + r16(map + offset)) >= 0x800) {
+        if (m.blocks.attributes(m.levelMap.cellAt(map + offset)) >= 0x800) {
             if (m.heroState.state() != 0xc) {
                 return;
             }
@@ -1829,13 +1828,13 @@ final class HeroHandlers {
             return;
         }
         offset = sw(offset, offset - width);
-        int above = r16(map + offset);
+        int above = m.levelMap.cellAt(map + offset);
         offset = sw(offset, offset - width);
-        if (r16(attrs + above) >= 0x800) {
+        if (m.blocks.attributes(above) >= 0x800) {
             climbLow(state, time);
             return;
         }
-        if (r16(attrs + r16(map + offset)) < 0x800) {
+        if (m.blocks.attributes(m.levelMap.cellAt(map + offset)) < 0x800) {
             return;
         }
         climbHigh(state, time);

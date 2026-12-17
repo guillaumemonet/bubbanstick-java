@@ -24,7 +24,7 @@ final class MapCollision {
         int x1 = (short) (x0 + o.boxWidth());
         int y1 = (short) (y0 + o.boxHeight());
         int rowBytes = m.level.rowBytes();
-        int map = m.map.cells(), table = m.map.blocks();
+        int map = m.map.cells();
         int a0 = map + (short) ((short) (x0 & 0xfff0) >> 3)
                 + (int) ((long) (((short) y0 >> 4) & 0xffff) * rowBytes);
         if ((x1 & 15) != 0) {
@@ -41,7 +41,7 @@ final class MapCollision {
         if (r > 0) {
             for (int k = 0; k < (r & 0xffff); k++) {
                 for (int i = 0; i < (cols & 0xffff); i++) {
-                    d0 |= m.read16(table + m.read16(a0));
+                    d0 |= m.blocks.attributes(m.levelMap.cellAt(a0));
                     a0 += 2;
                 }
                 a4 += rowBytes;
@@ -50,7 +50,7 @@ final class MapCollision {
             d0 &= 0xffc1;
         }
         for (int i = 0; i < (cols & 0xffff); i++) {
-            d0 |= m.read16(table + m.read16(a0));
+            d0 |= m.blocks.attributes(m.levelMap.cellAt(a0));
             a0 += 2;
         }
         m.motion.attributes(d0);

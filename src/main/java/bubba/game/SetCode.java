@@ -282,14 +282,13 @@ final class SetCode {
     /** Stage 1, $13636: second part of the map: 10 block graphics copied, 2 blocks solid. */
     static void stage1SecondPart(GameMemory m) {
         blockCopy(m, 0x11800, 0x1d80, 0x100a);
-        setSolid(m, m.read16(0x10f18));
-        setSolid(m, m.read16(0x10f1a));
+        setSolid(m, m.blockIndex.entry(508));
+        setSolid(m, m.blockIndex.entry(509));
     }
 
-    /** Attribute bit 1 (solid) of the block at {@code offset} in the block table $10890. */
+    /** Attribute bit 1 (solid) of the block of the entry {@code offset}. */
     private static void setSolid(GameMemory m, int offset) {
-        int table = m.map.blocks();
-        m.write16(table + offset, m.read16(table + offset) | 2);
+        m.blocks.attributes(offset, m.blocks.attributes(offset) | 2);
     }
 
     // ------------------------------------------------------------------ stage 2
@@ -447,13 +446,13 @@ final class SetCode {
         }
     }
 
-    /** The graphics of the 3 lava blocks $10DD0, {@code line} lines down. */
+    /** The graphics of the 3 lava blocks (344-346), {@code line} lines down. */
     private static void lavaBlocks(GameMemory m, int line) {
         int graphics = m.map.graphics() + 0xdd80 + (line << 7);
-        int table = m.map.blocks() + 2 + (short) (m.level.blockPhase() & 0xfffc);
-        m.write32(table + m.read16(0x10dd2), graphics);
-        m.write32(table + m.read16(0x10dd0), graphics + 0x400);
-        m.write32(table + m.read16(0x10dd4), graphics + 0x800);
+        int column = 2 + (short) (m.level.blockPhase() & 0xfffc);
+        m.blocks.picture(column + m.blockIndex.entry(345), graphics);
+        m.blocks.picture(column + m.blockIndex.entry(344), graphics + 0x400);
+        m.blocks.picture(column + m.blockIndex.entry(346), graphics + 0x800);
     }
 
     /** The next offset of the shaking n: x by its table, y one line every other frame. */
@@ -722,8 +721,8 @@ final class SetCode {
             return;
         }
         int cell = cellOffset(m, obj);
-        int block = m.read16(m.map.cells() + cell);
-        int attributes = 0x31 & m.read16(m.map.blocks() + sw(cell, block));
+        int block = m.levelMap.cellAt(m.map.cells() + cell);
+        int attributes = 0x31 & m.blocks.attributes(sw(cell, block));
         obj.mark6c(attributes != 0 ? 0xff : 0);
     }
 
@@ -753,8 +752,8 @@ final class SetCode {
     /** Stage 5, $16D2E: 14 block graphics copied, 2 blocks solid. */
     static void stage5SecondPart(GameMemory m) {
         blockCopy(m, 0x13380, 0x3300, 0x100e);
-        setSolid(m, m.read16(0x10f2a));
-        setSolid(m, m.read16(0x10f2a + 0xe));
+        setSolid(m, m.blockIndex.entry(517));
+        setSolid(m, m.blockIndex.entry(524));
     }
 
     /** Stage 5, $137F8: the water level ($10A62) saved and cleared. */
@@ -765,24 +764,23 @@ final class SetCode {
         m.slideSpeed.set(0);
     }
 
-    /** Stage 5, $129A2: graphics pointers of 16 + 4 * 8 blocks from the list $1290C. */
+    /** Stage 5, $129A2: graphics pointers of 16 + 4 * 8 blocks (406-410) from the list $1290C. */
     static void stage5Blocks(GameMemory m) {
-        int table = m.map.blocks();
         int graphics = m.map.graphics();
         int list = 0x1290c;
-        int dst = table + 2 + m.read16(0x10e4c);
+        int dst = 2 + m.blockIndex.entry(406);
         for (int i = 0; i < 16; i++) {
-            m.write32(dst, graphics + (m.read16(list) << 7));
+            m.blocks.picture(dst, graphics + (m.read16(list) << 7));
             list += 2;
             dst += 4;
         }
         for (int k = 0; k < 4; k++) {
-            dst = table + 2 + m.read16(0x10e4e + 2 * k);
+            dst = 2 + m.blockIndex.entry(407 + k);
             for (int i = 0; i < 8; i++) {
                 int gfx = graphics + (m.read16(list) << 7);
                 list += 2;
-                m.write32(dst, gfx);
-                m.write32(dst + 4, gfx);
+                m.blocks.picture(dst, gfx);
+                m.blocks.picture(dst + 4, gfx);
                 dst += 8;
             }
         }
@@ -937,8 +935,8 @@ final class SetCode {
             p += 2;
             for (int i = 0; i <= count; i++) {
                 int graphics = m.map.graphics() + 2 * m.read16(p);
-                int block = m.read16(0x10b20 + (short) m.read16(p + 2));
-                m.write32(m.map.blocks() + 2 + block, graphics);
+                int block = m.blockIndex.entryAt((short) m.read16(p + 2));
+                m.blocks.picture(2 + block, graphics);
                 p += 4;
             }
             int delay = (byte) (m.blockSequence.delay() - 1);

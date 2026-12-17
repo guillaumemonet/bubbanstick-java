@@ -400,8 +400,8 @@ final class StixPort {
             int a3 = m.map.cells();
             int d3 = ((short) y >> 4 & 0xffff) * m.level.rowBytes();
             d3 = (d3 & 0xffff0000) | ((d3 + 2 * ((short) x >> 4)) & 0xffff);
-            d3 = (d3 & 0xffff0000) | m.read16(a3 + d3);
-            d3 = (d3 & 0xffff0000) | m.read16(m.map.blocks() + d3);
+            d3 = (d3 & 0xffff0000) | m.levelMap.cellAt(a3 + d3);
+            d3 = (d3 & 0xffff0000) | m.blocks.attributes(d3);
             boolean wall = (d3 & 0x11) != 0;
             if (!wall) {
                 // solid objects against the box

@@ -1,5 +1,8 @@
 package bubba.world;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import bubba.cpu.GameMemory;
 
 /**
@@ -86,10 +89,16 @@ public final class Actors {
     public final BlockSequence blockSequence;
     /** The map before each stage. */
     public final MapWork mapWork;
+    /** The map of the level, its blocks and their index. */
+    public final LevelMap levelMap;
+    public final BlockTable blocks;
+    public final BlockIndex blockIndex;
     /** Every record with a state. */
     private final java.util.List<Record> all = new java.util.ArrayList<>();
     /** The record that holds the address FIRST + i. */
     private final Record[] owners = new Record[END - FIRST];
+    /** The records past the table of owners. */
+    private final List<Record> far = new ArrayList<>();
 
     public Actors(GameMemory memory) {
         this.memory = memory;
@@ -134,6 +143,9 @@ public final class Actors {
         triggers = add(new Triggers(memory));
         layerSort = add(new LayerSort(memory));
         mapWork = new MapWork(memory, this);
+        blockIndex = add(new BlockIndex(memory));
+        blocks = add(new BlockTable(memory));
+        levelMap = add(new LevelMap(memory));
         blockAnimationCount = add(new Variable(memory, BLOCK_ANIMATIONS - 2, 2));
         stage1 = add(new Stage1(memory));
         stage2 = add(new Stage2(memory));
@@ -159,6 +171,10 @@ public final class Actors {
 
     <R extends Record> R add(R record) {
         all.add(record);
+        if (record.address >= END) { // the level's large tables
+            far.add(record);
+            return record;
+        }
         for (int i = record.address - FIRST, end = i + record.size(); i < end; i++) {
             if (owners[i] != null) {
                 throw new IllegalStateException(String.format("$%05X belongs to two records", FIRST + i));
@@ -170,7 +186,15 @@ public final class Actors {
 
     /** The record that holds the address, or null. */
     public Record owner(int address) {
-        return address >= FIRST && address < END ? owners[address - FIRST] : null;
+        if (address >= FIRST && address < END) {
+            return owners[address - FIRST];
+        }
+        for (Record r : far) {
+            if (address >= r.address && address < r.address + r.size()) {
+                return r;
+            }
+        }
+        return null;
     }
 
     /**

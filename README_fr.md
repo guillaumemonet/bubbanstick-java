@@ -55,9 +55,10 @@ Le remake corrige volontairement ces bugs de l'original :
 
 **Reste à faire** :
 - Bubba, Stix, les objets et leurs listes, les particules, la caméra et les variables globales
-  (score, énergie, eau, état du niveau...) sont des objets Java ; l'écran de carte aussi ; seuls
-  les données des niveaux (scripts, tables, carte) et quelques zones de travail de l'affichage
-  sont encore dans la mémoire du jeu telle que l'original l'organise.
+  (score, énergie, eau, état du niveau...) sont des objets Java ; l'écran de carte et la carte de
+  chaque niveau avec ses blocs aussi ; seuls les scripts et les tables des niveaux et quelques
+  zones de travail de l'affichage sont encore dans la mémoire du jeu telle que l'original
+  l'organise.
 
 ## Jouer
 

@@ -509,8 +509,8 @@ final class HeroPhysics {
                         int row = mulu(asr4(bubba.lastPy() + bubba.boxY()), m.level.rowBytes());
                         int map = m.map.cells() + row;
                         int index = sw(row, 2 * asr4(xs));
-                        index = sw(index, r16(map + index));
-                        if ((r16(m.map.blocks() + index) & 1) != 0) {
+                        index = sw(index, m.levelMap.cellAt(map + index));
+                        if ((m.blocks.attributes(index) & 1) != 0) {
                             m.heroState.scriptJoystick(2); // scripted joystick: down, 1 frame
                             m.heroState.scriptTime(1);
                             wallAbove = true;
@@ -578,13 +578,12 @@ final class HeroPhysics {
                 int col = asr4(speed > 0 ? x1 : x0);
                 row = sw(row, row + 2 * col);
                 int map = m.map.cells() + row;
-                int attrsTable = m.map.blocks();
                 int index = row;
                 int rows = asr4(y1 - 1 - y0); // dbra count
                 int attrs = 0;
                 do {
-                    index = sw(index, r16(map));
-                    attrs |= r16(attrsTable + index);
+                    index = sw(index, m.levelMap.cellAt(map));
+                    attrs |= m.blocks.attributes(index);
                     map += (short) width;
                     rows = (rows - 1) & 0xffff;
                 } while (rows != 0xffff);
@@ -735,20 +734,19 @@ final class HeroPhysics {
         int index = sw(row, row + 2 * (short) asr4(x));
         int columns = (x & 0xf) != 0 ? 2 : 1; // dbne count
         int map = index + m.map.cells();
-        int attrsTable = m.map.blocks();
         boolean hit = false;
         for (int i = columns; i >= 0; i--) {
-            index = sw(index, r16(map));
+            index = sw(index, m.levelMap.cellAt(map));
             map += 2;
-            if ((0x13 & r16(attrsTable + index)) != 0) {
+            if ((0x13 & m.blocks.attributes(index)) != 0) {
                 hit = true;
                 break;
             }
         }
         if (hit) {
             map -= (short) m.level.rowBytes() + 2;
-            index = sw(index, r16(map));
-            if ((0x13 & r16(attrsTable + index)) != 0) {
+            index = sw(index, m.levelMap.cellAt(map));
+            if ((0x13 & m.blocks.attributes(index)) != 0) {
                 fall = sw(fall >>> 16, (fall >>> 16) - 0x10) << 16 | (fall & 0xffff);
             }
             fall -= (y & 0xf) << 16;
@@ -774,9 +772,8 @@ final class HeroPhysics {
         int offset = sw(row, row + 2 * (short) asr4(cx)); // add.w twice on the mulu long
         int map = m.map.cells() + offset;
         int top = 0;
-        int block = r16(map);
-        int attrsTable = m.map.blocks();
-        int attrs = r16(attrsTable + block);
+        int block = m.levelMap.cellAt(map);
+        int attrs = m.blocks.attributes(block);
         int path;
         int bottom = by; // d6
         int saved = 0;
@@ -788,8 +785,8 @@ final class HeroPhysics {
             bottom = high ? bottom | 0xf : ((bottom - 0x10) | 0xf) & 0xffff;
             top = bottom;
             map -= (short) m.level.rowBytes();
-            block = r16(map);
-            attrs = r16(attrsTable + block);
+            block = m.levelMap.cellAt(map);
+            attrs = m.blocks.attributes(block);
             if ((attrs & 8) != 0) {
                 path = 1;
             } else {
@@ -803,7 +800,7 @@ final class HeroPhysics {
         }
         if (path == 1) { // 0xCD6C: slope, its height per column at +$42 of the block's attributes
             top = bottom & 0xfff0;
-            top = (top + (byte) r8(attrsTable + ((block + (cx & 0xf)) & 0xffff) + 0x42)) & 0xffff;
+            top = (top + (byte) m.blocks.profile((block + (cx & 0xf)) & 0xffff)) & 0xffff;
             if ((short) top > (short) bottom) {
                 return new int[]{attrs, 0};
             }
@@ -839,7 +836,6 @@ final class HeroPhysics {
         int y0 = (y + bubba.boxY()) & 0xffff;
         int x1 = (x0 + bubba.boxWidth()) & 0xffff;
         int y1 = (y0 + bubba.boxHeight()) & 0xffff;
-        int attrsTable = m.map.blocks();
         int row = mulu(asr4(y0), m.level.rowBytes());
         int offset = sw(row, row + ((short) (x0 & 0xfff0) >> 3));
         int map = m.map.cells() + offset;
@@ -856,16 +852,16 @@ final class HeroPhysics {
         if ((short) rows >= 0) {
             for (int r = 0; r < rows; r++) { // the full rows
                 for (int k = 0; k < cols; k++) {
-                    attrs |= r16(attrsTable + r16(map));
+                    attrs |= m.blocks.attributes(m.levelMap.cellAt(map));
                     map += 2;
                 }
                 rowStart += (short) m.level.rowBytes();
                 map = rowStart;
             }
             attrs &= 0xff55;
-            attrs |= lastRow(attrsTable, map, cols, 0xa, false);
+            attrs |= lastRow(map, cols, 0xa, false);
         } else {
-            attrs |= lastRow(attrsTable, map, cols, rows, true);
+            attrs |= lastRow(map, cols, rows, true);
         }
         attrs &= 0xffff;
         m.motion.attributes(attrs);
@@ -955,12 +951,12 @@ final class HeroPhysics {
      * 0xCE9A loop: the last row of blocks, the attribute bits of {@code mask} kept only when all
      * set (slopes); {@code cols} dbra count, the loop entered at its body or at the dbra.
      */
-    private int lastRow(int attrsTable, int map, int cols, int mask, boolean enterBody) {
+    private int lastRow(int map, int cols, int mask, boolean enterBody) {
         int n = (cols & 0xffff) + (enterBody ? 1 : 0);
         int attrs = 0;
         mask &= 0xffff;
         for (int k = 0; k < n; k++) {
-            int a = r16(attrsTable + r16(map));
+            int a = m.blocks.attributes(m.levelMap.cellAt(map));
             map += 2;
             if ((a & mask) == mask) {
                 a -= mask;

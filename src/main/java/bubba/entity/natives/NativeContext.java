@@ -42,8 +42,8 @@ public final class NativeContext {
     /** Block attribute word of the map cell (bx, by) - what the game reads through L_10888/L_10890. */
     public int cellAttribute(int bx, int by) {
         if (playing) { // the tables in memory, as the game reads them
-            int cell = ram.read16(ram.map.cells() + ((by * ram.level.rowBytes() + 2 * bx) & 0xffffffff));
-            return ram.read16(ram.map.blocks() + cell);
+            int cell = ram.levelMap.cellAt(ram.map.cells() + ((by * ram.level.rowBytes() + 2 * bx) & 0xffffffff));
+            return ram.blocks.attributes(cell);
         }
         return level.attribute(level.block(bx, by));
     }

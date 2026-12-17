@@ -272,7 +272,7 @@ final class ObjectPhysics {
         int x1 = (short) (x0 + o.boxWidth());
         int y1 = (short) (y0 + o.boxHeight());
         int rowBytes = m.level.rowBytes();
-        int map = m.map.cells(), table = m.map.blocks();
+        int map = m.map.cells();
         int a0 = map + (short) ((short) (x0 & 0xfff0) >> 3)
                 + (int) ((long) (((short) (y0 & 0xfff0) >> 4) & 0xffff) * rowBytes);
         if ((x1 & 15) != 0) {
@@ -288,7 +288,7 @@ final class ObjectPhysics {
         if (rows - 1 >= 0) {
             for (int k = 0; k < rows - 1; k++) {
                 for (int i = 0; i < cols; i++) {
-                    d0 |= m.read16(table + m.read16(a0));
+                    d0 |= m.blocks.attributes(m.levelMap.cellAt(a0));
                     a0 += 2;
                 }
                 a4 += rowBytes;
@@ -297,7 +297,7 @@ final class ObjectPhysics {
             d0 &= 0xffd1;
         }
         for (int i = 0; i < cols; i++) {
-            int attr = m.read16(table + m.read16(a0));
+            int attr = m.blocks.attributes(m.levelMap.cellAt(a0));
             a0 += 2;
             if ((attr & 0xa) == 0xa) {
                 attr &= 0xfff9;
@@ -393,12 +393,11 @@ final class ObjectPhysics {
         int cx = (short) (x + o.boxX() + ((short) o.boxWidth() >> 1));
         int feet = (short) (y + o.boxY() + o.boxHeight());
         int rowBytes = m.level.rowBytes();
-        int table = m.map.blocks();
         int a0 = m.map.cells() + (short) ((short) (cx & 0xfff0) >> 3)
                 + (int) ((long) (((short) feet >> 4) & 0xffff) * rowBytes);
         int d5 = cx, d6 = feet, d3 = 0;
-        int d2 = m.read16(a0);
-        int d1 = m.read16(table + d2);
+        int d2 = m.levelMap.cellAt(a0);
+        int d1 = m.blocks.attributes(d2);
         boolean slope;
         int keep;
         if ((d1 & 0x10) != 0) {
@@ -407,8 +406,8 @@ final class ObjectPhysics {
                 d6 |= 15;
                 d3 = d6;
                 a0 -= rowBytes;
-                d2 = m.read16(a0);
-                d1 = m.read16(table + d2);
+                d2 = m.levelMap.cellAt(a0);
+                d1 = m.blocks.attributes(d2);
                 if ((d1 & 8) != 0) {
                     slope = true;
                 } else {
@@ -421,8 +420,8 @@ final class ObjectPhysics {
                 d3 = (short) ((d6 - 16) | 15);
                 d6 = d3;
                 a0 -= rowBytes;
-                d2 = m.read16(a0);
-                d1 = m.read16(table + d2);
+                d2 = m.levelMap.cellAt(a0);
+                d1 = m.blocks.attributes(d2);
                 if ((d1 & 8) != 0) {
                     slope = true;
                 } else {
@@ -437,7 +436,7 @@ final class ObjectPhysics {
         if (slope) {
             d3 = d6 & 0xfff0;
             d2 = (d2 + (d5 & 15)) & 0xffff;
-            d3 = (short) (d3 + (byte) m.read8(table + d2 + 0x42));
+            d3 = (short) (d3 + (byte) m.blocks.profile(d2));
             if (d3 > (short) d6) {
                 return d1 << 16;
             }

@@ -33,17 +33,15 @@ final class Stage5Natives {
     /**
      * $207E (type 65): redirect the graphics of 5 block-table entries to the 5 consecutive block
      * images at (L_1088C)+$CB00 (each entry: 16 graphics pointers after the attribute word). The
-     * entry offsets are the words at set $55E. a3/a4 are saved and restored (movem).
+     * entries are those of the blocks 406-410. a3/a4 are saved and restored (movem).
      */
     static int blockGraphics(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        int table = m.map.blocks();                 // movea.l L_10890,a1
-        int words = SET + 0x55e;                       // lea $10E4C(pc),a2
         int gfx = m.map.graphics() + 0xcb00;          // movea.l L_1088C,a3 / adda.l #$CB00,a3
         for (int k = 0; k < 5; k++) {                  // moveq #4,d3 ... dbra d3
-            int entry = table + m.read16(words + 2 * k) + 2; // lea 2(a1,d0.l),a4 (d0 zero-extended)
+            int entry = m.blockIndex.entry(406 + k) + 2; // lea 2(a1,d0.l),a4: the blocks 406-410
             for (int i = 0; i < 16; i++) {             // moveq #$F,d1 / move.l a3,(a4)+ / dbra d1
-                m.write32(entry + 4 * i, gfx);
+                m.blocks.picture(entry + 4 * i, gfx);
             }
             gfx += 0x80;                               // lea $80(a3),a3
         }

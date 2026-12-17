@@ -118,8 +118,8 @@ final class Stage1Natives {
         int row = (((short) o.py() >> 4) & 0xffff) * c.ram.level.rowBytes(); // mulu.w
         int column = ((short) o.px() >> 4) * 2;
         int cell = (row & 0xffff0000) | ((row + column) & 0xffff); // add.w
-        int block = (row & 0xffff0000) | c.ram.read16(c.ram.map.cells() + cell);
-        o.varByte((c.ram.read16(c.ram.map.blocks() + block) & 0x11) != 0 ? 0xff : 0);
+        int block = (row & 0xffff0000) | c.ram.levelMap.cellAt(c.ram.map.cells() + cell);
+        o.varByte((c.ram.blocks.attributes(block) & 0x11) != 0 ? 0xff : 0);
         return a4;
     }
 

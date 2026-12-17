@@ -480,9 +480,9 @@ public final class GameEmulator {
         if (bx < 0 || by < 0 || bx >= w || by >= h) {
             return 0;
         }
-        int off = ram.read16(ram.map.cells() + 2 * (by * w + bx));
+        int off = ram.levelMap.cellAt(ram.map.cells() + 2 * (by * w + bx));
         // graphics pointer number $10A64 / 4 of the block entry (0x51D4), then the blits (0xC6B4)
-        int ptr = ram.read32(ram.map.blocks() + off + 2 + (ram.level.blockPhase() & 0xfffc));
+        int ptr = ram.blocks.picture(off + 2 + (ram.level.blockPhase() & 0xfffc));
         int slot = (ptr - bubba.level.LevelMemory.BLOCK_GFX) >> 7;
         return slot >= 0 && slot < ram.blockGfx.length ? ram.blockGfx[slot] : 0;
     }

@@ -4,7 +4,9 @@ import bubba.engine.Assets;
 import bubba.world.Actor;
 import bubba.world.Actors;
 import bubba.world.BlockAnimation;
+import bubba.world.BlockIndex;
 import bubba.world.BlockSequence;
+import bubba.world.BlockTable;
 import bubba.world.Bubba;
 import bubba.world.Camera;
 import bubba.world.CameraLimits;
@@ -18,6 +20,7 @@ import bubba.world.Keyboard;
 import bubba.world.LayerSort;
 import bubba.world.LevelClock;
 import bubba.world.LevelEnd;
+import bubba.world.LevelMap;
 import bubba.world.LevelState;
 import bubba.world.MapTables;
 import bubba.world.MapWork;
@@ -100,6 +103,10 @@ public final class GameMemory {
     public final LayerSort layerSort = actors.layerSort;
     /** The map before each stage. */
     public final MapWork mapWork = actors.mapWork;
+    /** The map of the level, its blocks and their index. */
+    public final LevelMap levelMap = actors.levelMap;
+    public final BlockTable blocks = actors.blocks;
+    public final BlockIndex blockIndex = actors.blockIndex;
     /** How many block animations there are. */
     public final Variable blockAnimationCount = actors.blockAnimationCount;
     public final Stage1 stage1 = actors.stage1;

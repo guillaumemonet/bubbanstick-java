@@ -139,19 +139,18 @@ final class Stage3Natives {
         int d1 = (mul & 0xffff0000) | ((mul + 2 * ((short) o.px() >> 4)) & 0xffff);
         int hi = d1 & 0xffff0000;
         int a0 = m.map.cells() + d1;
-        int a1 = m.map.blocks();
         int a2 = a0;
         a0 += (short) rowBytes;
-        if ((m.read8(a1 + (hi | m.read16(a0)) + 1) & 4) != 0) { // special block below
+        if ((m.blocks.attributesLow(hi | m.levelMap.cellAt(a0)) & 4) != 0) { // special block below
             return (byte) o.facing() < 0 ? SET + 0x2276 : SET + 0x2294;
         }
-        if ((m.read16(a1 + (hi | m.read16(a0 + 2 + d0))) & 0x13) == 0) {
+        if ((m.blocks.attributes(hi | m.levelMap.cellAt(a0 + 2 + d0)) & 0x13) == 0) {
             return turn(o); // no ground ahead
         }
         for (int k = 0; k < 4; k++) { // dbne d3 loop
-            int cell = hi | m.read16(a2);
+            int cell = hi | m.levelMap.cellAt(a2);
             a2 += 2 + d0;
-            if ((m.read16(a1 + cell) & 0x11) != 0) {
+            if ((m.blocks.attributes(cell) & 0x11) != 0) {
                 return turn(o); // wall ahead
             }
         }

@@ -248,8 +248,8 @@ final class LevelNatives {
     /** $1475E: the block under the object (the row below its y - 1) has attribute bit 2. */
     private static boolean blockBelowHasBit2(GameMemory g, Actor obj) {
         int cell = cellOffset(g, obj.px(), obj.py() - 1);
-        int tile = g.read16(g.map.cells() + cell + (short) g.level.rowBytes());
-        return (g.read8(g.map.blocks() + sw(cell, tile) + 1) & 4) != 0;
+        int tile = g.levelMap.cellAt(g.map.cells() + cell + (short) g.level.rowBytes());
+        return (g.blocks.attributesLow(sw(cell, tile)) & 4) != 0;
     }
 
     /**
@@ -496,13 +496,13 @@ final class LevelNatives {
     /** $13368: the map cell at (x, y). */
     private static Cell probe(GameMemory g, int x, int y) {
         int offset = cellOffset(g, x, y);
-        return new Cell(offset, g.read16(g.map.cells() + offset));
+        return new Cell(offset, g.levelMap.cellAt(g.map.cells() + offset));
     }
 
     /** $13368: the cell's attributes $11 (or $13 when the object goes down or stays) not 0. */
     private static boolean blocked(GameMemory g, Actor obj, Cell cell) {
         int mask = (short) obj.pvy() >= 0 ? 0x13 : 0x11;
-        return (mask & g.read16(g.map.blocks() + cell.index())) != 0;
+        return (mask & g.blocks.attributes(cell.index())) != 0;
     }
 
     /**

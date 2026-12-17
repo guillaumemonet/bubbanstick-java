@@ -210,21 +210,20 @@ final class Stage2Natives {
         int rb = m.level.rowBytes();
         int d1 = cellOffset(m, o.px(), (o.py() - 1) & 0xffff);
         int a0 = m.map.cells() + d1;
-        int a1 = m.map.blocks();
         int a2 = a0;
         a0 += (short) rb;                                          // row below
-        d1 = (d1 & 0xffff0000) | m.read16(a0);
-        if ((m.read8(a1 + d1 + 1) & 4) != 0) {                     // $230C: special block below
+        d1 = (d1 & 0xffff0000) | m.levelMap.cellAt(a0);
+        if ((m.blocks.attributesLow(d1) & 4) != 0) {                  // $230C: special block below
             return face < 0 ? SET + 0x21a0 : SET + 0x21be;
         }
-        d1 = (d1 & 0xffff0000) | m.read16(a0 + 2 + d0);
-        if ((m.read16(a1 + d1) & 0x13) == 0) {
+        d1 = (d1 & 0xffff0000) | m.levelMap.cellAt(a0 + 2 + d0);
+        if ((m.blocks.attributes(d1) & 0x13) == 0) {
             return turn(o);                                        // no ground ahead
         }
         for (int k = 0; k < 4; k++) {                              // $22E0 dbne loop
-            d1 = (d1 & 0xffff0000) | m.read16(a2);
+            d1 = (d1 & 0xffff0000) | m.levelMap.cellAt(a2);
             a2 += 2 + d0;
-            if ((m.read16(a1 + d1) & 0x11) != 0) {
+            if ((m.blocks.attributes(d1) & 0x11) != 0) {
                 return turn(o);                                    // wall ahead
             }
         }
@@ -325,19 +324,18 @@ final class Stage2Natives {
         // $373A
         int off = cellOffset(m, d0, d1);
         int a0 = m.map.cells() + off;
-        d1 = (off & 0xffff0000) | m.read16(a0);
-        int a1 = m.map.blocks();
+        d1 = (off & 0xffff0000) | m.levelMap.cellAt(a0);
         int mask = (short) o.pvy() < 0 ? 0x11 : 0x13;
-        if ((m.read16(a1 + d1) & mask) != 0) {
+        if ((m.blocks.attributes(d1) & mask) != 0) {
             int d3 = (short) m.level.rowBytes();
             if (d2 >= 0) {
                 d3 = (short) -d3;
             }
             boolean wall = false;
             for (int k = 0; k < 2 && !wall; k++) {                 // $3722 dbne d4 (2 cells)
-                d1 = (d1 & 0xffff0000) | m.read16(a0 + d3);
+                d1 = (d1 & 0xffff0000) | m.levelMap.cellAt(a0 + d3);
                 d3 = (short) (d3 + d3);
-                wall = (m.read16(a1 + d1) & 0x11) != 0;
+                wall = (m.blocks.attributes(d1) & 0x11) != 0;
             }
             if (!wall) {
                 return a4;
@@ -508,7 +506,7 @@ final class Stage2Natives {
         int block = 0x142dc + (short) (offset * 5);
         for (int row = 0; row < 5; row++) {
             for (int i = 0; i < 2; i++) {
-                m.write16(cell, m.read16(0x10b20 + (short) (m.read16(block) * 2)));
+                m.levelMap.cellAt(cell, m.blockIndex.entryAt((short) (m.read16(block) * 2)));
                 block += 2;
                 cell += 2;
             }

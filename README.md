@@ -55,9 +55,9 @@ The remake deliberately fixes these bugs of the original:
 
 **Still to do**:
 - Bubba, Stix, the objects and their lists, the particles, the camera and the global variables
-  (score, energy, water, state of the level...) are Java objects; so is the map screen; only the
-  data of the levels (scripts, tables, map) and a few work areas of the display are still in
-  the game's memory, laid out as in the original.
+  (score, energy, water, state of the level...) are Java objects; so are the map screen and the
+  map of each level with its blocks; only the scripts and tables of the levels and a few work
+  areas of the display are still in the game's memory, laid out as in the original.
 
 ## Playing
 

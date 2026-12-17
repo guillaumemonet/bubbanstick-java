@@ -1,6 +1,8 @@
 package bubba.level;
 
 import bubba.cpu.GameMemory;
+import bubba.world.BlockTable;
+import bubba.world.LevelMap;
 
 /**
  * Builds the level structures in the emulated game memory exactly like the level start code of
@@ -9,18 +11,18 @@ import bubba.cpu.GameMemory;
  * <ul>
  *   <li>level variables (code 0x65BA): width $10A4A, height $10A4C, cells $10A4E, row bytes $10A48,
  *       water level $10A50/$10A54/$10A5E;</li>
- *   <li>block table at (L_10890) and per-block offsets at $10B20 (code 0x6A62): for each block
+ *   <li>the {@link BlockTable} and the {@link bubba.world.BlockIndex} (code 0x6A62): for each block
  *       the attribute word, the graphics pointers and, for slopes, 16 bytes "15 - height";</li>
  *   <li>graphics pointer overrides from info+[$E2] (code 0x6B0C);</li>
- *   <li>the map at (L_10888), each cell replaced by the offset of its block entry (code 0x6B48).</li>
+ *   <li>the {@link LevelMap}, each cell replaced by the offset of its block entry (code 0x6B48).</li>
  * </ul>
  */
 public final class LevelMemory {
 
     /** Buffers placed in spare RAM (the original allocates them at boot). */
     public static final int BLOCK_GFX = 0x80000;   // L_1088c: 0x80 bytes per block
-    public static final int BLOCK_TABLE = 0x9a000; // L_10890
-    public static final int MAP = 0xa6000;         // L_10888
+    public static final int BLOCK_TABLE = BlockTable.ADDRESS; // L_10890
+    public static final int MAP = LevelMap.ADDRESS;           // L_10888
 
     private LevelMemory() {
     }
@@ -57,14 +59,14 @@ public final class LevelMemory {
         if (nextProfileBlock == 0) {
             pointersPerBlock = u16(info, 0x0a) >> 2;
         }
-        int a0 = BLOCK_TABLE;
+        int a0 = 0; // the entry in the block table
         int gfx = BLOCK_GFX;
         for (int block = 0; block < count; block++) {
-            ram.write16(0x10b20 + 2 * block, a0 - BLOCK_TABLE);
-            ram.write16(a0, u16(info, attrs + 2 * block));
+            ram.blockIndex.entryAt(2 * block, a0);
+            ram.blocks.attributes(a0, u16(info, attrs + 2 * block));
             a0 += 2;
             for (int k = 0; k < pointersPerBlock; k++) {
-                ram.write32(a0, gfx);
+                ram.blocks.picture(a0, gfx);
                 a0 += 4;
             }
             if (block == nextProfileBlock) {
@@ -73,15 +75,15 @@ public final class LevelMemory {
                 pairPos += 2;
                 for (int k = 0; k < 16; k++) {
                     int b = p + k >= 0 && p + k < info.length ? info[p + k] & 0xff : 0;
-                    ram.write8(a0++, 15 - b);
+                    ram.blocks.byteAt(a0++, 15 - b);
                 }
                 nextProfileBlock = u16(info, pairPos);
                 pairPos += 2;
             }
             gfx += 0x80;
         }
-        if (a0 - BLOCK_TABLE > 0xa000) {
-            throw new IllegalStateException("block table too large: " + Integer.toHexString(a0 - BLOCK_TABLE));
+        if (a0 > BlockTable.SIZE) {
+            throw new IllegalStateException("block table too large: " + Integer.toHexString(a0));
         }
 
         // graphics pointer overrides (0x6AEE)
@@ -96,9 +98,9 @@ public final class LevelMemory {
             if (b < 0) {
                 break;
             }
-            int a3 = BLOCK_TABLE + ram.read16(0x10b20 + 2 * b) + 2;
+            int a3 = ram.blockIndex.entry(b) + 2;
             for (int k = 0; k < columns && p + 2 <= info.length; k++) {
-                ram.write32(a3, BLOCK_GFX + (u16(info, p) << 7));
+                ram.blocks.picture(a3, BLOCK_GFX + (u16(info, p) << 7));
                 a3 += 4;
                 p += 2;
             }
@@ -107,9 +109,9 @@ public final class LevelMemory {
         // map converted to block entry offsets (0x6B48)
         int cells = width * height;
         for (int i = 0; i < cells && i < rawMap.length; i++) {
-            ram.write16(MAP + 2 * i, ram.read16(0x10b20 + 2 * (rawMap[i] & 0x3ff)));
+            ram.levelMap.cellAt(MAP + 2 * i, ram.blockIndex.entry(rawMap[i] & 0x3ff));
         }
-        ram.write16(MAP + 2 * cells, 0);
+        ram.levelMap.cellAt(MAP + 2 * cells, 0);
     }
 
     private static int u16(byte[] b, int o) {

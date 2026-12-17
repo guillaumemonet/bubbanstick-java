@@ -7,9 +7,6 @@ import bubba.world.Stix;
 import static bubba.game.Regs.*;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * 0xD042: Bubba's movement against the map and the solid objects, once per frame. Exact port of
@@ -29,29 +26,19 @@ import java.util.Map;
  */
 final class HeroPhysics {
 
-
-    private final M68k c;
     private final GameMemory m;
     private final Bubba bubba;
     private final Stix stix;
 
-    private HeroPhysics(M68k c) {
-        this.c = c;
-        this.m = c.mem;
+    private HeroPhysics(GameMemory m) {
+        this.m = m;
         this.bubba = m.bubba;
         this.stix = m.stix;
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xd042, c -> { // no register in, none read after it
-            move(c);
-            Calls.scramble(c);
-        });
-    }
-
     /** 0xD042. */
-    static void move(M68k c) {
-        new HeroPhysics(c).move();
+    static void move(GameMemory m) {
+        new HeroPhysics(m).move();
     }
 
     // ------------------------------------------------------------------ helpers
@@ -462,7 +449,7 @@ final class HeroPhysics {
             sub = 0x18;
             w16(work, 0xfc18);
             w8(work + 2, 0xff);
-            HeroHandlers.sound(c, 0, 0, m.bubba);
+            HeroHandlers.sound(m, 0, 0, m.bubba);
         }
         bubba.subState(sub);
         w16(0xbda4, 0x2e);

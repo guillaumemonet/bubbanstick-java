@@ -36,7 +36,7 @@ public final class PortFuzz {
             emu.frame(0);
         }
         GameMemory m = emu.ram;
-        M68k c = emu.cpu;
+        M68k c = emu.cpu();
         // the original calls the ports of its subroutines: -Dfuzz.original=hex,hex runs these on the
         // 68000 too; "all" = everything but the sound, the BOB display and the ports of -Dfuzz.keep
         String original = System.getProperty("fuzz.original", "");

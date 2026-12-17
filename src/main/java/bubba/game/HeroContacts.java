@@ -4,9 +4,6 @@ import bubba.world.Actor;
 import bubba.world.Bubba;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * Contacts between Bubba and the objects, exact ports:
@@ -27,34 +24,13 @@ final class HeroContacts {
     private HeroContacts() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xf5f6, HeroContacts::contacts);
-        ports.put(0xd850, new Ports.Port() {
-            @Override
-            public void run(M68k c) {
-                c.a[0] = 0x10aba;
-                int d6 = hurt(c.mem, c.d[6]);
-                if (d6 != NOT_HURT) {
-                    c.d[6] = d6;
-                    c.a[0] = 0xa04c;
-                }
-            }
-
-            @Override
-            public int[] outputs() {
-                return new int[]{6, 8}; // d6, a0
-            }
-        });
-    }
-
     private static int w(GameMemory m, int a) {
         return (short) m.read16(a);
     }
 
     // ------------------------------------------------------------------ 0xF5F6
 
-    static void contacts(M68k c) {
-        GameMemory m = c.mem;
+    static void contacts(GameMemory m) {
         if (m.read8(0x10aba) != 0) {
             return; // the tail calls 0xD850, which returns at once in that case
         }
@@ -85,7 +61,7 @@ final class HeroContacts {
             }
             int f = o.solidity();
             if ((f & 0x08) != 0) {
-                collect(c, m, o);
+                collect(m, o);
             } else if ((f & 0x04) != 0) {
                 int kind = 0;
                 if (m.read8(0x1112f) != 0 && o.address == m.read32(0x11130) && m.read16(0xbda4) != 0x34) {
@@ -110,65 +86,62 @@ final class HeroContacts {
     }
 
     /** 0xF66E: a bonus touched. */
-    private static void collect(M68k c, GameMemory m, Actor o) {
+    private static void collect(GameMemory m, Actor o) {
         int kind = (short) o.type();
         if (kind <= 15) {
             int handler = m.read32(0xf6e2 + 4 * kind);
-            int[] regs = c.saveRegisters();
             int d2 = random(m);
             int dir = direction((short) m.read16(0xf6e0), d2);
             m.write16(0xf6e0, dir);
             int pan = dir < 0 ? -0x78 : 0xff74;
             int snd = (dir + 3) & 0xffff;
             switch (handler) {
-                case 0xf7d4 -> sound(c, snd, pan);
+                case 0xf7d4 -> sound(m, snd, pan);
                 case 0xf776, 0xf77a, 0xf77e -> {
                     int k = handler == 0xf776 ? 1 : handler == 0xf77a ? 2 : 3;
                     int i = w(m, 0x108a0);
                     m.write16(0x108a0, i + 1);
                     m.write8(0x108a2 + i, k);
-                    sound(c, 0xb, 0);
+                    sound(m, 0xb, 0);
                 }
                 case 0xf794 -> {
                 }
                 case 0xf796 -> {
                     m.write16(0x108c0, m.read16(0x108c0) + 1);
-                    sound(c, 0x1d, 0);
+                    sound(m, 0x1d, 0);
                 }
                 case 0x85f0 -> {
                     m.write16(0x10ab6, 1);
                     m.write16(0x10ab8, m.read16(0x10ab8) + 1);
-                    sound(c, snd, pan);
+                    sound(m, snd, pan);
                 }
                 case 0x8602 -> {
                     m.write16(0x10abe, 0x1d);
-                    sound(c, snd, pan);
+                    sound(m, snd, pan);
                 }
                 case 0x860e -> {
                     m.write16(0x10ab4, m.read16(0x10ab4) + 1);
-                    sound(c, snd, pan);
+                    sound(m, snd, pan);
                 }
                 case 0xf7a4 -> {
                     m.write32(0x108ee, o.x());
                     m.write32(0x108f2, o.y());
                     m.write16(0x10b14, m.read16(0x10a42));
                     m.write16(0x108f8, m.read16(0x10a54));
-                    sound(c, snd, pan);
+                    sound(m, snd, pan);
                 }
                 case 0xf7c8 -> {
                     m.write8(0x108e7, 0xff);
                     m.write8(0x827f, 0xff);
-                    sound(c, snd, pan);
+                    sound(m, snd, pan);
                 }
                 default -> throw new IllegalStateException(String.format("bonus handler $%X", handler));
             }
-            c.restoreRegisters(regs);
         }
         addScore(m, o.definition() + 0x14);
         o.record(0);
         ObjectLoop.effect(m, o, 0x15);
         ObjectLoop.destroyLater(m, o);
-        c.a[5] = Bubba.ADDRESS;
     }
 
     // ------------------------------------------------------------------ 0xD850
@@ -305,7 +278,7 @@ final class HeroContacts {
     }
 
     /** A bonus sound: from Bubba (a5 = $10910 from 0xF602 on; the old port used a leftover a5). */
-    private static void sound(M68k c, int d0, int d1) {
-        Sound.play(c.mem, d0, d1, c.mem.bubba);
+    private static void sound(GameMemory m, int d0, int d1) {
+        Sound.play(m, d0, d1, m.bubba);
     }
 }

@@ -1,9 +1,6 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * 0x9EFA: Bubba's state machine, once per logic frame, and its epilogue 0x9FD8. Exact port.
@@ -26,43 +23,27 @@ final class HeroStates {
     private HeroStates() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0x9efa, c -> {
-            frame(c);
-            Calls.scramble(c);
-        });
-        // a1 = Bubba, a0 = the work area (state word at -2), d1 = sub-state
-        ports.put(0x9fd8, c -> {
-            epilogue(c.mem, c.a[0] - 2, c.d[1]);
-            Calls.scramble(c);
-        });
-    }
-
     /** 0x9EFA. */
-    static void frame(M68k c) {
-        GameMemory m = c.mem;
+    static void frame(GameMemory m) {
         if ((short) m.read16(0xbda2) > 0) {
             // 0x9EEA: scripted joystick
             int t = (m.read16(0xbda2) - 1) & 0xffff;
             m.write16(0xbda2, t);
             m.write8(0xbda0, t == 0 ? 0xff : 0);
             m.write8(0x8269, m.read8(0xbda1));
-        } else {
-            // the input routine (0x6CD8: none): d0 = joystick byte, a1 = $8346, a0 = $BDA4
-            Calls.joystick(c, m.read32(0x833e));
-        }
+        } // else the input routine $833E (0x6CD8: none)
         // 0x9F10
         int state = m.read16(STATE);
         m.bubba.facingLeft(m.bubba.lastFacing());
         int sub = (short) m.bubba.subState();
         int joy = m.read8(0x8269);
         if (m.read8(0x10aca) != 0) {
-            epilogue(m, STATE, HeroHandlers.teleportStart(c, joy, sub));
+            epilogue(m, STATE, HeroHandlers.teleportStart(m, joy, sub));
             return;
         }
         if (state != 0x14 && state != 0x12 && state != 0x24
                 && (short) (m.bubba.py() - 0x30 - m.read16(0x10a5e)) >= 0) {
-            epilogue(m, STATE, HeroHandlers.intoWater(c, joy, sub)); // fell out of the map
+            epilogue(m, STATE, HeroHandlers.intoWater(m, joy, sub)); // fell out of the map
             return;
         }
         // 0x9F50: Stix
@@ -106,12 +87,12 @@ final class HeroStates {
             }
         }
         if (action == 1) {
-            sub = HeroHandlers.throwStix(c, joy, sub);
+            sub = HeroHandlers.throwStix(m, joy, sub);
         } else if (action == 2) {
-            sub = HeroHandlers.hitWithStix(c, joy, sub);
+            sub = HeroHandlers.hitWithStix(m, joy, sub);
         } else {
             // 0x9FCE: the handler of the state (relative offsets from 0xA014)
-            sub = HeroHandlers.handle(c, 0xa014 + (short) m.read16(0xa014 + (short) state), joy, sub);
+            sub = HeroHandlers.handle(m, 0xa014 + (short) m.read16(0xa014 + (short) state), joy, sub);
         }
         epilogue(m, STATE, sub);
     }

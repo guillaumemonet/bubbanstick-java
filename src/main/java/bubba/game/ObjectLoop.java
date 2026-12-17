@@ -5,9 +5,6 @@ import bubba.world.Actor;
 import static bubba.game.Regs.*;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * Object update loop and effects: exact ports of
@@ -27,21 +24,8 @@ final class ObjectLoop {
     private ObjectLoop() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xdee0, ObjectLoop::update);
-        ports.put(0xdc90, c -> destroyLater(c.mem, c.mem.actor(c.a[5])));
-        ports.put(0xfb58, c -> {
-            int last = effect(c.mem, c.mem.actor(c.a[5]), c.d[0]);
-            if (last != 0) {
-                c.a[1] = last + 0x44; // the end of the last particle: 0xF7FE uses it
-            }
-        });
-        ports.put(0xfdba, ObjectLoop::particles);
-    }
-
     /** 0xDEE0. */
-    static void update(M68k c) {
-        GameMemory m = c.mem;
+    static void update(GameMemory m) {
         int n = m.read16(0x17514);
         for (int i = 0; i < n; i++) {
             Actor o = m.actor(m.read32(0x17516 + 4 * i));
@@ -50,12 +34,12 @@ final class ObjectLoop {
             }
             if (o.behaviour() != 0) {
                 int e = 0xdf2c + o.engine();
-                BehaviourPort.engine(c, o, e + 2 + (short) m.read16(e + 2)); // the "bra.w" of the table
+                BehaviourPort.engine(m, o, e + 2 + (short) m.read16(e + 2)); // the "bra.w" of the table
             }
             o.dx(o.px() - m.bubba.px());
             o.dy(o.py() - m.bubba.py());
             o.phase(o.phase() + 2);
-            AnimPort.run(c, o);
+            AnimPort.run(m, o);
         }
     }
 
@@ -324,14 +308,13 @@ final class ObjectLoop {
     // ------------------------------------------------------------------ 0xFDBA
 
     /** 0xFDBA: every particle of the list $175D8. */
-    static void particles(M68k c) {
-        GameMemory m = c.mem;
+    static void particles(GameMemory m) {
         int n = m.read16(PARTICLES);
         for (int i = 0; i < n; i++) {
             int base = m.read32(PARTICLES + 2 + 4 * i);
             int cb = m.read32(base + 2);
             if (cb != 0) {
-                Calls.particle(c, cb, base);
+                m.levelCode.particle(cb, base);
             }
             // animation: +6 pointer, +$A timer, +$C loops, +$E start, +$12 frame*4
             int anim = m.read32(base + 6);

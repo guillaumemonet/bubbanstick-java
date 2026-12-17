@@ -1,7 +1,6 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
 
 /**
  * 0x3AF0: one turn of the game's main loop, in Java. The VBL waits are not part of the logic; the
@@ -13,8 +12,7 @@ public final class MainLoop {
     }
 
     /** One frame; returns false when the level is over (the original goes to 0x3CF0). */
-    public static boolean frame(M68k c) {
-        GameMemory m = c.mem;
+    public static boolean frame(GameMemory m) {
         m.write8(0x827c, 0);
         m.write16(0x10b0a, m.read16(0x10b0a) + 1);
         m.write32(0xcae6, m.camera.x());
@@ -33,7 +31,7 @@ public final class MainLoop {
             pause(m);
             return true;
         }
-        int key = nextKey(c);
+        int key = readKey(m);
         if (key == KEY_P) {
             pause(m);
             return true;
@@ -45,7 +43,7 @@ public final class MainLoop {
             m.write8(0x108e7, 0);
             m.write8(0x827f, 0);
         }
-        return rest(c);
+        return rest(m);
     }
 
     /**
@@ -69,11 +67,6 @@ public final class MainLoop {
         m.write16(Regs.RND + 6, w3);
     }
 
-    /** The next key of the keyboard buffer (0x79CE), -1 if none. */
-    private static int nextKey(M68k c) {
-        return readKey(c.mem);
-    }
-
     /** 0x79CE: the next key of the keyboard buffer $7EE4 (8 bytes, read index $7EE2, write $7EE0), -1 if none. */
     static int readKey(GameMemory m) {
         int r = m.read16(0x7ee2);
@@ -93,7 +86,7 @@ public final class MainLoop {
         return m.read8(0x826b) != 0;
     }
 
-    /** 0x3B9C: the pause starts; the loop waits for a key ({@link #paused(M68k)}). */
+    /** 0x3B9C: the pause starts; the loop waits for a key ({@link #turn(GameMemory)}). */
     private static void pause(GameMemory m) {
         m.write8(0x8270, 0);
         m.write8(0x826b, 0xff);
@@ -104,41 +97,39 @@ public final class MainLoop {
      * One turn of the pause loop (0x3BAE): nothing moves until a key is read; then the frame
      * goes on where the pause stopped it (0x3BC0). Returns false when the level is over.
      */
-    public static boolean paused(M68k c) {
-        GameMemory m = c.mem;
+    public static boolean turn(GameMemory m) {
         m.write8(0x8270, 0);
         m.write8(0x826c, 0);
-        if (nextKey(c) < 0) {
+        if (readKey(m) < 0) {
             return true;
         }
         m.write8(0x826b, 0);
         m.write8(0x827e, 0);
-        return rest(c);
+        return rest(m);
     }
 
     /** 0x3BC0: the rest of the frame (objects, hero, camera, display lists). */
-    private static boolean rest(M68k c) {
-        GameMemory m = c.mem;
-        BlockAnims.run(c);           // 0xC6B4
-        ObjectLoop.update(c);        // 0xDEE0
+    private static boolean rest(GameMemory m) {
+        BlockAnims.run(m);           // 0xC6B4
+        ObjectLoop.update(m);        // 0xDEE0
         int flags = 0x1750b;
         if (m.bubba.holdsStix() == 0) {
             m.write8(flags, m.read8(flags) & 0xf9);
-            StixPort.run(c);         // 0xBEA8
+            StixPort.run(m);         // 0xBEA8
         } else {
             m.write8(flags, m.read8(flags) & 0xfb);
         }
-        BigObjects.update(c);        // 0xF04E
+        BigObjects.update(m);        // 0xF04E
         m.write8(flags, (m.read8(flags) & 6) | 0x19);
         if (m.read8(0x10aba) != 0 || m.read16(0xbda4) == 0x32) {
             m.write8(flags, m.read8(flags) & ~1);
         }
-        SolidObjects.run(c);         // 0xF9A2
+        SolidObjects.run(m);         // 0xF9A2
         if (m.bubba.holdsStix() != 0) {
             m.write8(flags, m.read8(flags) & 0xfd);
         }
-        HeroStates.frame(c);         // 0x9EFA
-        HeroPhysics.move(c);         // 0xD042
+        HeroStates.frame(m);         // 0x9EFA
+        HeroPhysics.move(m);         // 0xD042
         m.write16(0x61b62, (m.read8(0xcac8) & 4) != 0 ? 0 : 0x24); // chip hunk +$1B62 (copper list)
         bubba.world.Bubba h = m.bubba;
         int state = h.contacts();
@@ -151,21 +142,21 @@ public final class MainLoop {
             h.running(0);
             HeroStates.epilogue(m, HeroHandlers.STATE, 0); // 0x9FD8, sub-state 0
         }
-        HeroContacts.contacts(c);    // 0xF5F6
-        CameraPorts.camera(c);       // 0x4A3A
-        CameraPorts.scroll(c);       // 0x4BFC
-        BlockAnims.phase(c);         // 0x51D4
-        ObjectLife.activate(c);      // 0xFEAA
-        ObjectLoop.particles(c);     // 0xFDBA
-        HeroSprite.run(c);           // 0x539E
-        StatusValues.run(c);         // 0x872A
+        HeroContacts.contacts(m);    // 0xF5F6
+        CameraPorts.camera(m);       // 0x4A3A
+        CameraPorts.scroll(m);       // 0x4BFC
+        BlockAnims.phase(m);         // 0x51D4
+        ObjectLife.activate(m);      // 0xFEAA
+        ObjectLoop.particles(m);     // 0xFDBA
+        HeroSprite.run(m);           // 0x539E
+        StatusValues.run(m);         // 0x872A
         m.write32(0x8296, m.read32(0x8286));
         m.write8(0x8270, 0xff);
         // 0x8470: the BOB display, done by the Java renderer
         if (m.read8(0x8270) != 0) {
             m.write8(0x826c, 0xff);
         }
-        ObjectLife.endOfFrame(c);    // 0xDCB6
+        ObjectLife.endOfFrame(m);    // 0xDCB6
         return true;
     }
 

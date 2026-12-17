@@ -4,9 +4,6 @@ import bubba.world.Actor;
 import bubba.world.Stix;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * 0xF9A2: collisions between solid objects. Exact port.
@@ -24,16 +21,11 @@ final class SolidObjects {
     private SolidObjects() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xf9a2, SolidObjects::run);
-    }
-
     private static int w(GameMemory m, int a) {
         return (short) m.read16(a);
     }
 
-    static void run(M68k c) {
-        GameMemory m = c.mem;
+    static void run(GameMemory m) {
         int count = m.read16(LIST);
         if ((m.stix.solidity() & 0x80) != 0) {
             m.stix.boxX((short) m.stix.direction() >= 8 ? 0xfffe : 0xffe2);

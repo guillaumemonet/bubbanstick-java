@@ -1,9 +1,6 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * 0x872A: the status bar values, once per frame. Exact port.
@@ -26,10 +23,6 @@ final class StatusValues {
     private StatusValues() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0x872a, StatusValues::run);
-    }
-
     private static int w(GameMemory m, int a) {
         return (short) m.read16(a);
     }
@@ -41,13 +34,12 @@ final class StatusValues {
         }
     }
 
-    static void run(M68k c) {
-        GameMemory m = c.mem;
+    static void run(GameMemory m) {
         int a6 = m.read32(0x82a6);
         score(m, a6);
         energy(m, a6);
         lives(m, a6);
-        air(c, m, a6);
+        air(m, a6);
         gauge(m, a6);
     }
 
@@ -139,7 +131,7 @@ final class StatusValues {
         glyph(m, 0x45fbc + 24 * d0, a6 + 0x1585);
     }
 
-    private static void air(M68k c, GameMemory m, int a6) {
+    private static void air(GameMemory m, int a6) {
         int src, d0;
         if (m.read16(0x10abe) != 0) {
             m.write16(0x10abe, m.read16(0x10abe) - 1);

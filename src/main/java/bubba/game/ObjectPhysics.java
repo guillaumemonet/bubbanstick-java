@@ -4,9 +4,6 @@ import bubba.world.Actor;
 import bubba.world.Actors;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * Physics of the objects of behaviour engine 8 (opcode $04, 0xEAB6) and the map / platform
@@ -18,29 +15,6 @@ import java.util.Map;
 final class ObjectPhysics {
 
     private ObjectPhysics() {
-    }
-
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xf3e6, port(c -> c.d[0] = groundProbe(c.mem, c.mem.actor(c.a[5]), c.d[0], c.d[1]), 0));
-        ports.put(0xf2c2, port(c -> {
-            int r = slopeProbe(c.mem, c.mem.actor(c.a[5]), c.d[0], c.d[1]);
-            c.d[0] = (c.d[0] & 0xffff0000) | (r >>> 16);
-            c.d[3] = r & 0xffff;
-        }, 0, 3));
-    }
-
-    private static Ports.Port port(M68k.Hook h, int... outputs) {
-        return new Ports.Port() {
-            @Override
-            public void run(M68k c) {
-                h.run(c);
-            }
-
-            @Override
-            public int[] outputs() {
-                return outputs;
-            }
-        };
     }
 
     private static int w(GameMemory m, int a) {
@@ -65,8 +39,7 @@ final class ObjectPhysics {
      * blocks (bit 2 = bounce up at -12, bit 6 = springs: they push up, fire held = higher), all
      * with the probes 0xF3E6 / 0xF2C2. Returns the script pointer for the end of the frame.
      */
-    static int step(M68k c, Actor o, int a4) {
-        GameMemory m = c.mem;
+    static int step(GameMemory m, Actor o, int a4) {
         o.mapHits(0);
         m.write8(0xcac2, 0);
         if (o.landedLow() != 0) {

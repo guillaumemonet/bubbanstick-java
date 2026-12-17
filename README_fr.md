@@ -39,9 +39,8 @@ Le jeu est reconstruit routine par routine à partir du désassemblage de l'exé
 
 ### Avancement
 
-**Tout ce que le jeu exécute est en Java** : en jeu comme au démarrage d'un niveau,
-l'interpréteur n'exécute plus aucune instruction de l'original (mesuré par `bubba.dev.Coverage`
-sur 15 000 images de jeu aléatoire et les 5 niveaux), et chaque routine nommée par les scripts des
+**Tout ce que le jeu exécute est en Java** : le jeu ne crée même plus
+l'interpréteur 68000, qui ne sert qu'aux vérifications, et chaque routine nommée par les scripts des
 5 niveaux a son port Java, y compris celles que le jeu aléatoire n'atteint pas. Toutes les routines portées sont vérifiées
 par rapport à l'original, y compris ses bizarreries, qui font partie du comportement du jeu. Les
 seules différences voulues sont les patchs listés ci-dessous.
@@ -55,8 +54,7 @@ Le remake corrige volontairement ces bugs de l'original :
 | Stix lancé qui tue un ennemi sans animation de blessure (routine `$C1D6`, appelée par `$BEA8`) | l'adresse de Stix est perdue (registre `a0` écrasé par `$DC90`) : l'effet d'impact est créé à une position absurde et ne se voit pas là où Stix a frappé | l'effet d'impact s'affiche là où Stix a frappé |
 
 **Reste à faire** :
-- le code des niveaux (scripts, particules, animations de blocs, boss) ne passe plus par les
-  registres du 68000, et Bubba, Stix, les objets et la caméra sont des objets Java ; les variables
+- Bubba, Stix, les objets et la caméra sont des objets Java ; les variables
   globales, les listes d'objets et les particules sont encore dans la mémoire du jeu telle que
   l'original l'organise.
 
@@ -133,9 +131,9 @@ src/main/java/bubba/
   entity/   sprites, machines virtuelles d'animation et de comportement
   emu/      exécution de la boucle de jeu originale, barre d'état, sons
   world/    Bubba, Stix, les objets du niveau et la caméra en objets Java
-  game/     routines originales portées en Java (Ports = registre des portages)
+  game/     routines originales portées en Java (Ports = leurs adresses, pour la vérification)
   cpu/      interpréteur 68000 et mémoire (oracle de vérification)
-  dev/      outils de développement : captures, couverture, fuzzing des portages
+  dev/      outils de développement : captures, fuzzing des portages
 ```
 
 ## Mentions légales et données du jeu

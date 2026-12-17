@@ -1,9 +1,6 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * 0x539E: Bubba's hardware sprites. Exact port.
@@ -26,12 +23,7 @@ final class HeroSprite {
     private HeroSprite() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0x539e, HeroSprite::run);
-    }
-
-    static void run(M68k c) {
-        GameMemory m = c.mem;
+    static void run(GameMemory m) {
         // the VBL wait at the start ($826C) is not part of the logic
         int frame = m.bubba.frame();
         int a0 = 0x1c174;

@@ -4,9 +4,6 @@ import bubba.world.Actor;
 import bubba.world.Actors;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * Object lifecycle, exact ports:
@@ -23,7 +20,7 @@ import java.util.Map;
  *       $17782, active list reordered by layer +$1E).</li>
  * </ul>
  */
-final class ObjectLife {
+public final class ObjectLife {
 
     private static final int ACTIVE = 0x17514, BIG = 0x17596, PIECES = 0x175d8, NEW = 0x17844;
     private static final int KILL = 0x17782, LIST83 = 0x1767a, LISTSTATE = 0x176c0;
@@ -32,64 +29,13 @@ final class ObjectLife {
     private ObjectLife() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xfeaa, ObjectLife::activate);
-        ports.put(0xdcb6, ObjectLife::endOfFrame);
-        ports.put(0x103d8, new Ports.Port() {
-            @Override
-            public void run(M68k c) {
-                int a2 = c.a[2];
-                boolean f = zones(c.mem, a2, c.mem.actor(c.a[5]));
-                c.a[2] = a2;
-                c.d[5] = f ? 1 : 0;
-                c.n = false;
-                c.z = !f;
-                c.v = false;
-                c.c = false;
-            }
-
-            @Override
-            public int[] outputs() {
-                return new int[]{5, 16};
-            }
-        });
-        ports.put(0x107b2, new Ports.Port() {
-            @Override
-            public void run(M68k c) {
-                Actor parent = c.mem.actor(c.a[5]);
-                int index = c.d[0] & 0xffff;
-                Actor o = spawnChild(c.mem, parent, index);
-                c.d[1] = (c.d[1] & 0xffff0000) | index;
-                c.a[0] = definition(c.mem, (short) index);
-                c.a[4] = parent.address;
-                c.n = false;
-                c.v = false;
-                c.c = false;
-                c.z = o != null;
-                if (o == null) {
-                    c.d[0] = 1;
-                    c.a[5] = NEW; // the allocator fails before its (a5)+
-                } else {
-                    c.d[0] = lastFinish;
-                    c.a[5] = o.address;
-                }
-            }
-
-            @Override
-            public int[] outputs() {
-                return new int[]{13, 16}; // a5, ccr (a4 is scratch at the exit: callers save theirs)
-            }
-        });
-    }
-
     private static int w(GameMemory m, int a) {
         return (short) m.read16(a);
     }
 
     // ------------------------------------------------------------------ 0xFEAA
 
-    static void activate(M68k c) {
-        GameMemory m = c.mem;
+    static void activate(GameMemory m) {
         m.write8(0x1750c, 0);
         m.write8(0x1750e, (m.read8(0x10a42) & 0x20) | (m.read8(0x10a43) & 0x10));
         boolean byX = m.read16(0x178c6) != 0;
@@ -142,7 +88,7 @@ final class ObjectLife {
                     if (!condition(m, flags)) {
                         continue;
                     }
-                    spawnRecord(c, m, a2, flags);
+                    spawnRecord(m, a2, flags);
                 }
             }
         }
@@ -180,7 +126,7 @@ final class ObjectLife {
                 if (!condition(m, flags)) {
                     continue;
                 }
-                spawnRecord(c, m, a2, flags);
+                spawnRecord(m, a2, flags);
             }
         }
         // 3. trigger zones (records without bit 15)
@@ -211,7 +157,7 @@ final class ObjectLife {
             if (!condition(m, flags)) {
                 continue;
             }
-            spawnRecord(c, m, a2, flags);
+            spawnRecord(m, a2, flags);
         }
     }
 
@@ -220,12 +166,12 @@ final class ObjectLife {
         return cond == 0 || (cond & m.read16(0x1750e)) != 0;
     }
 
-    private static void spawnRecord(M68k c, GameMemory m, int a2, int flags) {
+    private static void spawnRecord(GameMemory m, int a2, int flags) {
         int b = flags & 0xff;
         if (b == 0 || b == 1) {
-            spawnSmall(c, m, a2);
+            spawnSmall(m, a2);
         } else {
-            spawnBig(c, m, a2);
+            spawnBig(m, a2);
         }
     }
 
@@ -331,7 +277,7 @@ final class ObjectLife {
     }
 
     /** 0x10754 + 0x1069A. */
-    private static void spawnSmall(M68k c, GameMemory m, int a2) {
+    private static void spawnSmall(GameMemory m, int a2) {
         int index = (m.read16(a2) - 1) & 0xffff;
         int def = definition(m, index);
         Actor o = allocSmall(m);
@@ -347,7 +293,7 @@ final class ObjectLife {
     }
 
     /** 0x105E6. */
-    private static void spawnBig(M68k c, GameMemory m, int a2) {
+    private static void spawnBig(GameMemory m, int a2) {
         int index = (m.read16(a2) - 1) & 0xffff;
         int def = definition(m, index);
         Actor o = allocBig(m);
@@ -394,11 +340,8 @@ final class ObjectLife {
     }
 
     /** 0x107B2: child of a5, type index d0. Z set and a5 = child on success; a4 = parent. */
-    /** d0 left by the last {@link #spawnChild} (0x106AE), for the register adapter. */
-    private static int lastFinish;
-
     /** 0x107B2: a new object of definition index at the parent's position; null if none is free. */
-    static Actor spawnChild(GameMemory m, Actor parent, int index) {
+    public static Actor spawnChild(GameMemory m, Actor parent, int index) {
         int def = definition(m, (short) index);
         Actor o = allocSmall(m);
         if (o == null) {
@@ -409,7 +352,7 @@ final class ObjectLife {
         fromDefinition(m, o, def, index);
         o.x(parent.x());
         o.y(parent.y());
-        lastFinish = finish(m, o);
+        finish(m, o);
         return o;
     }
 
@@ -595,8 +538,7 @@ final class ObjectLife {
 
     // ------------------------------------------------------------------ 0xDCB6
 
-    static void endOfFrame(M68k c) {
-        GameMemory m = c.mem;
+    static void endOfFrame(GameMemory m) {
         int x0 = (short) (m.camera.px() - 0x80), x1 = (short) (x0 + 0x220);
         int y0 = (short) (m.camera.py() - 0x80), y1 = (short) (y0 + 0x1e0);
         for (int list : new int[]{ACTIVE, BIG}) {

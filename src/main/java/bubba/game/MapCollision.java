@@ -3,9 +3,6 @@ package bubba.game;
 import bubba.world.Actor;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * Map collision routines (a5 = object, box +$14..+$1A, d0/d1 = position to test). The map at
@@ -15,20 +12,6 @@ import java.util.Map;
 final class MapCollision {
 
     private MapCollision() {
-    }
-
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xf222, new Ports.Port() {
-            @Override
-            public void run(M68k c) {
-                c.d[0] = boxAttributes(c.mem, c.mem.actor(c.a[5]), c.d[0], c.d[1]);
-            }
-
-            @Override
-            public int[] outputs() {
-                return new int[]{0};
-            }
-        });
     }
 
     /**

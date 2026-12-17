@@ -34,7 +34,7 @@ public final class MapProbe {
         bubba.emu.GameEmulator emu = new bubba.emu.GameEmulator(assets,
                 bubba.level.LevelData.stage(assets, Math.min(5, stage + 1)), 3, 6, null);
         GameMemory m = emu.ram;
-        M68k c = emu.cpu;
+        M68k c = emu.cpu();
         m.write16(0x7ef8, stage);
         m.enableBlitter();
         c.hook(0x6ef8, x -> { });   // map.np loaded from disk: the music is played in Java

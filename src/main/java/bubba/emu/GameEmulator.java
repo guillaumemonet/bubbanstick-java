@@ -37,11 +37,9 @@ public final class GameEmulator {
     /** -Dbubba.invincible=true (gradlew run -Pinvincible): Bubba cannot be hurt. */
     public static final boolean INVINCIBLE = Boolean.getBoolean("bubba.invincible");
 
-    /** Dev: trace of the original code run by the level start (coverage measures). */
-    public static java.util.function.IntConsumer startTrace;
-
     public final GameMemory ram;
-    public final M68k cpu;
+    private M68k cpu;
+    private final bubba.game.LevelRoutines routines;
     public final LevelData level;
     private boolean ended;
     /** Sound effects (SFX option), null = silent (MUSIC option: the game plays no effects). */
@@ -59,26 +57,19 @@ public final class GameEmulator {
         ram = new GameMemory(assets);
         ram.loadSet(level.setImage());
         LevelMemory.build(ram, level.info(), level.rawMap());
-        cpu = new M68k(ram);
-        GameMemory.pcSource = () -> cpu.pc;
-        cpu.trace = startTrace;
+        routines = new bubba.game.LevelRoutines(ram, level);
+        ram.levelCode = routines;
         ram.sound = (n, period, volume, withVolume, x, y) -> {
             onSound.accept(n & 0xff);
             if (sounds != null) {
                 sounds.request(n, period, volume, withVolume, x, y);
             }
         };
-        // the sound routines for the code still calling them by address (interpreter, verify mode)
-        cpu.hook(0x7bc8, c -> bubba.game.Sound.play(c.mem, c.d[0], c.d[1], c.mem.actor(c.a[5])));
-        cpu.hook(0x7bca, c -> bubba.game.Sound.play(c.mem, c.d[0], c.d[1], c.d[2], c.mem.actor(c.a[5])));
-        cpu.hook(0x8470, c -> { });          // BOB display: done in Java
         ram.write32(0x7ee0, 0);              // keyboard buffer empty (code 0x3AE4)
         if (level.name().startsWith("stage")) { // $7EF8: stage index 0-4 (set by 0x39B0 / 0x3D2C);
             // read by Stix (0xC4E8: the stage 3 balloon keeps it planted) and others
             ram.write16(0x7ef8, Integer.parseInt(level.name().substring(5)) - 1);
         }
-        bubba.game.Ports.install(cpu);       // routines already ported to Java
-        bubba.game.Ports.installNatives(cpu, level); // the level's own routines ported so far
         ram.write16(0x3b2c, 0x4e71);         // VBL waits of the main loop -> nop
         ram.write16(0x3cd0, 0x4e71);
         ram.write16(0x53a2, 0x4e71);         // VBL wait of the hero sprite routine (it also keeps +$54)
@@ -110,15 +101,33 @@ public final class GameEmulator {
         levelVariables(info);
         ram.write16(LIVES, lives);
         ram.write16(ENERGY, energy);
-        cpu.a[7] = GameMemory.STACK_TOP;
-        bubba.game.Ports.call(cpu, 0x6c18);  // end of the level start: hero, objects, Stix
-        bubba.game.Ports.call(cpu, 0x8638);  // status bar: energy refilled step by step
+        if (VERIFY_PORTS) { // the same two routines, compared with the original
+            cpu().callNested(0x6c18, MAX_STEPS, false);
+            cpu().callNested(0x8638, MAX_STEPS, false);
+        } else {
+            bubba.game.LevelStart.start(ram);     // 0x6C18: end of the level start: hero, objects, Stix
+            bubba.game.LevelStart.statusBar(ram); // 0x8638: energy refilled step by step
+        }
         levelColours(info);
         if (score != null) {
             for (int i = 0; i < 3; i++) {
                 ram.write8(SCORE + i, score[i]);
             }
         }
+    }
+
+    /**
+     * The 68000 interpreter on this game's memory, with the Java routines at their addresses: for
+     * the verification modes and the dev tools only. The game never creates it.
+     */
+    public M68k cpu() {
+        if (cpu == null) {
+            cpu = new M68k(ram);
+            cpu.a[7] = GameMemory.STACK_TOP - 0x100;
+            GameMemory.pcSource = () -> cpu.pc;
+            bubba.game.Ports.install(cpu, routines);
+        }
+        return cpu;
     }
 
     /**
@@ -326,7 +335,6 @@ public final class GameEmulator {
         }
         GameMemory.frame++;
         ram.write8(0x8269, joy);
-        cpu.a[7] = GameMemory.STACK_TOP - 0x100;
         if (INVINCIBLE) { // cheat: the invulnerability timer kept running, energy and lives full
             if ((short) ram.bubba.timer() < 2) {
                 ram.bubba.timer(2);
@@ -338,13 +346,13 @@ public final class GameEmulator {
         }
         boolean go;
         if (bubba.game.MainLoop.paused(ram)) {
-            go = bubba.game.MainLoop.paused(cpu); // the pause loop (0x3B9C) until a key
-        } else if (bubba.game.Ports.VERIFY) {
+            go = bubba.game.MainLoop.turn(ram); // the pause loop (0x3B9C) until a key
+        } else if (VERIFY_PORTS) {
             go = verifiedFrame();
         } else if (VERIFY_FRAMES) {
             go = comparedFrame();
         } else {
-            go = bubba.game.MainLoop.frame(cpu); // the main loop in Java
+            go = bubba.game.MainLoop.frame(ram); // the main loop in Java
         }
         ended = !go;
         bubba.game.Fades.vbl(ram); // two VBLs per logic frame (the interrupt's palette fades)
@@ -378,6 +386,9 @@ public final class GameEmulator {
         return bubba.game.MainLoop.paused(ram);
     }
 
+    /** -Dbubba.verifyPorts=true: each Java routine is compared with the original ({@link bubba.game.Ports}). */
+    public static final boolean VERIFY_PORTS = Boolean.getBoolean("bubba.verifyPorts");
+
     private boolean mainLoopReported;
 
     /** Every frame is also run by the original code alone, without any port (sound and display excepted). */
@@ -388,10 +399,12 @@ public final class GameEmulator {
     public static final int[] FRAMES_COMPARED = new int[2];
 
     private boolean comparedFrame() {
+        M68k cpu = cpu();
+        cpu.a[7] = GameMemory.STACK_TOP - 0x100;
         byte[] before = ram.snapshot();
         int[] regs = cpu.saveRegisters();
         byte[] orig = null;
-        cpu.ignoredHooks = pc -> pc != 0x7bc8 && pc != 0x7bca && pc != 0x8470;
+        cpu.ignoredHooks = pc -> !bubba.game.Ports.javaOnly(pc);
         try {
             cpu.runUntil(MAIN_LOOP, new int[]{MAIN_LOOP, LEVEL_EXIT}, MAX_STEPS);
             orig = ram.snapshot();
@@ -404,7 +417,7 @@ public final class GameEmulator {
         }
         ram.restore(before);
         cpu.restoreRegisters(regs);
-        boolean go = bubba.game.MainLoop.frame(cpu);
+        boolean go = bubba.game.MainLoop.frame(ram);
         if (orig != null) {
             FRAMES_COMPARED[0]++;
             byte[] mine = ram.snapshot();
@@ -423,6 +436,8 @@ public final class GameEmulator {
 
     /** -Dbubba.verifyPorts: the original main loop and the Java one from the same state. */
     private boolean verifiedFrame() {
+        M68k cpu = cpu();
+        cpu.a[7] = GameMemory.STACK_TOP - 0x100;
         byte[] before = ram.snapshot();
         int[] regs = cpu.saveRegisters();
         int stop = cpu.runUntil(MAIN_LOOP, new int[]{MAIN_LOOP, LEVEL_EXIT}, MAX_STEPS);
@@ -431,7 +446,7 @@ public final class GameEmulator {
         int[] origRegs = cpu.saveRegisters();
         ram.restore(before);
         cpu.restoreRegisters(regs);
-        boolean go = bubba.game.MainLoop.frame(cpu);
+        boolean go = bubba.game.MainLoop.frame(ram);
         int diff = ram.firstDifference(orig);
         int[] st = bubba.game.Ports.STATS.computeIfAbsent(MAIN_LOOP, k -> new int[2]);
         st[0]++;

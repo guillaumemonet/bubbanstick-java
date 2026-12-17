@@ -1,10 +1,12 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
 import bubba.entity.natives.NativeContext;
 import bubba.entity.natives.NativeRoutine;
+import bubba.entity.natives.Natives;
+import bubba.level.LevelData;
 import bubba.world.Actor;
+import bubba.world.LevelCode;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -12,10 +14,9 @@ import java.util.Map;
 /**
  * The routines of a level that its data names by address, in Java, each kind with its own
  * arguments: object scripts, particles, block animations, and the level's start and respawn
- * routines. The game calls them directly ({@link Calls}); each one is also a {@link Ports.Port},
- * which reads its arguments in the registers, for the original code (verification, dev tools).
+ * routines.
  */
-final class LevelRoutines {
+public final class LevelRoutines implements LevelCode {
 
     /** A script routine after which the script always goes on. */
     @FunctionalInterface
@@ -32,7 +33,7 @@ final class LevelRoutines {
     /** The callback of a block animation; {@code entryEnd} = the end of its queue entry. */
     @FunctionalInterface
     interface Block {
-        void run(M68k c, int entryEnd);
+        void run(GameMemory m, int entryEnd);
     }
 
     /** A start or respawn routine of the level. */
@@ -41,67 +42,48 @@ final class LevelRoutines {
         void run(GameMemory m);
     }
 
-    /** A script routine: object in a5, script position in a4 (in and out). */
-    static final class ScriptPort implements Ports.Port {
-        private final NativeContext context;
-        private final NativeRoutine routine;
+    final GameMemory memory;
+    final NativeContext context;
+    final Map<Integer, NativeRoutine> scripts = new HashMap<>();
+    final Map<Integer, Particle> particles = new HashMap<>();
+    final Map<Integer, Block> blocks = new HashMap<>();
+    final Map<Integer, Start> starts = new HashMap<>();
 
-        ScriptPort(NativeContext context, NativeRoutine routine) {
-            this.context = context;
-            this.routine = routine;
+    /** The routines of the level loaded in the memory. */
+    public LevelRoutines(GameMemory memory, LevelData level) {
+        this.memory = memory;
+        this.context = NativeContext.playing(memory, level);
+        String fileId = level.fileId();
+        for (int offset : Natives.ported(fileId)) {
+            script(GameMemory.SET_BASE + offset, Natives.find(fileId, offset));
         }
-
-        int run(Actor o, int script) {
-            return routine.run(context, o, script);
-        }
-
-        @Override
-        public void run(M68k c) {
-            c.a[4] = run(c.mem.actor(c.a[5]), c.a[4]);
-        }
-
-        @Override
-        public int[] outputs() {
-            return new int[]{12};
-        }
+        script(0xe292, (c, o, next) -> zoneEntered(c.ram, o, next)); // script 0xE286, common to all levels
+        SetCode.register(fileId, this);
+        LevelNatives.register(fileId, this);
     }
 
-    /** A particle's callback: its record in a0. */
-    record ParticlePort(Particle routine) implements Ports.Port {
-        @Override
-        public void run(M68k c) {
-            routine.run(c.mem, c.a[0]);
+    /**
+     * 0xE292: the object waits in its zone (+$54) until it is entered for the first time (bit 7
+     * of the zone's first byte; every time with bit 6 of +6): then the script +$50 and the
+     * animation +$36.
+     */
+    private static int zoneEntered(GameMemory m, Actor o, int next) {
+        int zone = o.record();
+        if ((m.read8(zone + 6) & 0x40) == 0) {
+            int v = m.read8(zone);
+            m.write8(zone, v | 0x80);
+            if ((v & 0x80) != 0) {
+                return next;
+            }
         }
+        o.animation(o.animationReturn());
+        return o.behaviourReturn();
     }
 
-    /** A block animation's callback: the end of its queue entry in a0. */
-    record BlockPort(Block routine) implements Ports.Port {
-        @Override
-        public void run(M68k c) {
-            routine.run(c, c.a[0]);
-        }
-    }
-
-    private final NativeContext context;
-    private final Map<Integer, Ports.Port> ports = new HashMap<>();
-
-    private LevelRoutines(NativeContext context) {
-        this.context = context;
-    }
-
-    /** The routines of the level with this file id ("1", "5", "3", "4", "6"), by address. */
-    static Map<Integer, Ports.Port> forLevel(String fileId, NativeContext context) {
-        LevelRoutines r = new LevelRoutines(context);
-        for (int offset : bubba.entity.natives.Natives.ported(fileId)) {
-            r.script(GameMemory.SET_BASE + offset, bubba.entity.natives.Natives.find(fileId, offset));
-        }
-        SetCode.register(fileId, r);
-        LevelNatives.register(fileId, r);
-        return r.ports;
-    }
+    // ------------------------------------------------------------------ registration
 
     void script(int addr, NativeRoutine routine) {
-        ports.put(addr, new ScriptPort(context, routine));
+        scripts.put(addr, routine);
     }
 
     void action(int addr, Action routine) {
@@ -112,14 +94,45 @@ final class LevelRoutines {
     }
 
     void particle(int addr, Particle routine) {
-        ports.put(addr, new ParticlePort(routine));
+        particles.put(addr, routine);
     }
 
     void block(int addr, Block routine) {
-        ports.put(addr, new BlockPort(routine));
+        blocks.put(addr, routine);
     }
 
     void start(int addr, Start routine) {
-        ports.put(addr, c -> routine.run(c.mem));
+        starts.put(addr, routine);
+    }
+
+    // ------------------------------------------------------------------ calls
+
+    private static <R> R find(Map<Integer, R> routines, String kind, int addr) {
+        R routine = routines.get(addr);
+        if (routine == null) {
+            throw new IllegalStateException(String.format("no %s routine at $%05X in this level (frame %d)",
+                    kind, addr, GameMemory.frame));
+        }
+        return routine;
+    }
+
+    @Override
+    public int script(int routine, Actor o, int script) {
+        return find(scripts, "script", routine).run(context, o, script);
+    }
+
+    @Override
+    public void particle(int routine, int particle) {
+        find(particles, "particle", routine).run(memory, particle);
+    }
+
+    @Override
+    public void blockAnimation(int routine, int entryEnd) {
+        find(blocks, "block animation", routine).run(memory, entryEnd);
+    }
+
+    @Override
+    public void start(int routine) {
+        find(starts, "start", routine).run(memory);
     }
 }

@@ -31,6 +31,9 @@ public final class GameMemory {
     public final Camera camera = actors.camera;
     public final CameraLimits cameraLimits = actors.cameraLimits;
 
+    /** The routines of the level loaded, which its data names by address. */
+    public bubba.world.LevelCode levelCode;
+
     /** The actor at an address kept in the level data (lists, script variables): see {@link Actors#at}. */
     public Actor actor(int address) {
         return actors.at(address);

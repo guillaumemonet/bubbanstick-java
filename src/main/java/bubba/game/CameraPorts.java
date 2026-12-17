@@ -1,9 +1,6 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * Camera and scroll routines of the main loop.
@@ -21,18 +18,12 @@ final class CameraPorts {
     private CameraPorts() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0x4a3a, CameraPorts::camera);
-        ports.put(0x4bfc, CameraPorts::scroll);
-    }
-
     private static int w(GameMemory m, int a) {
         return (short) m.read16(a);
     }
 
     /** 0x4A3A. */
-    static void camera(M68k c) {
-        GameMemory m = c.mem;
+    static void camera(GameMemory m) {
         m.write8(0x8273, 0);
         int camY = (short) ((short) m.bubba.py() - 0x90);
         int dy = (short) (camY - (short) m.camera.lastPy());
@@ -134,8 +125,7 @@ final class CameraPorts {
     }
 
     /** 0x4BFC. */
-    static void scroll(M68k c) {
-        GameMemory m = c.mem;
+    static void scroll(GameMemory m) {
         int x = (short) (m.camera.px() + m.cameraLimits.shakeX());
         m.write16(0x828a, x >> 4);
         int fine = (-x) & 15;

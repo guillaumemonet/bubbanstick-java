@@ -1,7 +1,6 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
 
 /**
  * 68000 register arithmetic shared by the ports: word and byte writes into a 32-bit register
@@ -34,19 +33,6 @@ final class Regs {
     static int rorw(int v) {
         int w = v & 0xffff;
         return (v & 0xffff0000) | (((w >>> 1) | (w << 15)) & 0xffff);
-    }
-
-    /** {@code move.l v,-(sp)}. */
-    static void push(M68k c, int v) {
-        c.a[7] -= 4;
-        c.mem.write32(c.a[7], v);
-    }
-
-    /** {@code move.l (sp)+,...}. */
-    static int pop(M68k c) {
-        int v = c.mem.read32(c.a[7]);
-        c.a[7] += 4;
-        return v;
     }
 
     /**

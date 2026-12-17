@@ -41,7 +41,7 @@ public final class ParallaxProbe {
         }
         m.write32(0x6e14, 0x66030);
         try {
-            emu.cpu.call(0x91a0, 2_000_000);
+            emu.cpu().call(0x91a0, 2_000_000);
             System.out.println("0x91A0 ok: objects " + m.read16(0x935e) + " animated " + m.read16(0x9528));
         } catch (RuntimeException e) {
             System.out.println("0x91A0: " + e.getMessage());
@@ -50,8 +50,8 @@ public final class ParallaxProbe {
             emu.frame(f < 10 ? 0 : 8);
             for (int v = 0; v < 2; v++) {
                 try {
-                    emu.cpu.a[7] = GameMemory.STACK_TOP - 0x400;
-                    emu.cpu.call(0x4cb8, 2_000_000);
+                    emu.cpu().a[7] = GameMemory.STACK_TOP - 0x400;
+                    emu.cpu().call(0x4cb8, 2_000_000);
                 } catch (RuntimeException e) {
                     System.out.println("frame " + f + " VBL: " + e.getMessage());
                     return;

@@ -24,6 +24,7 @@ public final class MapCompare {
         for (int frame = 1; ; frame++) {
             int joy = fire >= 0 && frame >= fire ? bubba.emu.GameEmulator.FIRE : 0;
             boolean a = ref.frame(joy), b = java.frame(joy);
+            java.m.write32(0x3688, ref.m.read32(0x3688)); // the stack pointer the unpacker keeps
             int diff = java.m.firstDifference(ref.m.snapshot());
             if (a != b || diff >= 0) {
                 System.out.printf("frame %d: running %b / %b, first difference at $%X (68k %02X / java %02X)%n",

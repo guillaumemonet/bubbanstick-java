@@ -7,10 +7,6 @@ import bubba.world.Stix;
 import static bubba.game.Regs.*;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
-import java.util.function.Consumer;
 
 /**
  * Handlers of Bubba's state machine (table 0xA014, called by 0x9EFA), exact ports.
@@ -36,7 +32,6 @@ final class HeroHandlers {
     /** Joystick bits (the byte $8269). */
     private static final int UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, FIRE = 0x80;
 
-    private final M68k c;
     private final GameMemory m;
     private final Bubba bubba;
     private final Stix stix;
@@ -45,9 +40,8 @@ final class HeroHandlers {
     /** The sub-state (d1 of the original, a word), what the handler returns. */
     private int sub;
 
-    private HeroHandlers(M68k c, int joy, int sub) {
-        this.c = c;
-        this.m = c.mem;
+    private HeroHandlers(GameMemory m, int joy, int sub) {
+        this.m = m;
         this.bubba = m.bubba;
         this.stix = m.stix;
         this.joy = joy & 0xff;
@@ -56,81 +50,14 @@ final class HeroHandlers {
 
     // ------------------------------------------------------------------ hooks
 
-    /** A handler hook: joystick d0, sub-state d1 in; d1 out (with a0 / a1 as the epilogue wants). */
-    private static void handler(Map<Integer, Ports.Port> ports, int addr, Consumer<HeroHandlers> body) {
-        ports.put(addr, c -> {
-            HeroHandlers x = new HeroHandlers(c, c.d[0], c.d[1]);
-            body.accept(x);
-            Calls.scramble(c);
-            c.d[1] = x.sub & 0xffff;
-            c.a[0] = W;
-            c.a[1] = Bubba.ADDRESS;
-        });
-    }
-
-    /** An entry of 0x9EFA that ends through the epilogue itself (it pushed 0x9FD8). */
-    private static void ending(Map<Integer, Ports.Port> ports, int addr, Consumer<HeroHandlers> body) {
-        ports.put(addr, c -> {
-            HeroHandlers x = new HeroHandlers(c, c.d[0], c.d[1]);
-            body.accept(x);
-            HeroStates.epilogue(c.mem, STATE, x.sub);
-            Calls.scramble(c);
-        });
-    }
-
-    static void register(Map<Integer, Ports.Port> ports) {
-        handler(ports, 0xa3b2, HeroHandlers::state00);
-        handler(ports, 0xa54a, HeroHandlers::state02);
-        handler(ports, 0xa6c4, HeroHandlers::state04);
-        handler(ports, 0xa706, HeroHandlers::state06);
-        handler(ports, 0xa9f4, HeroHandlers::state08);
-        handler(ports, 0xaa88, HeroHandlers::state0a);
-        handler(ports, 0xabe6, HeroHandlers::state0c);
-        handler(ports, 0xacae, HeroHandlers::state0e);
-        handler(ports, 0xacc6, HeroHandlers::state10);
-        handler(ports, 0xad08, HeroHandlers::state12);
-        handler(ports, 0xae38, HeroHandlers::state14);
-        handler(ports, 0xb028, HeroHandlers::state16);
-        handler(ports, 0xb094, HeroHandlers::state18);
-        handler(ports, 0xb1d8, HeroHandlers::state1a);
-        handler(ports, 0xb248, HeroHandlers::state1c);
-        handler(ports, 0xb298, HeroHandlers::state1e);
-        handler(ports, 0xb2ca, HeroHandlers::state20);
-        handler(ports, 0xb2fe, HeroHandlers::state22);
-        handler(ports, 0xb35c, HeroHandlers::state24);
-        handler(ports, 0xb736, HeroHandlers::state26);
-        handler(ports, 0xb8ae, HeroHandlers::state28);
-        handler(ports, 0xb97e, HeroHandlers::state2a);
-        handler(ports, 0xba36, HeroHandlers::state2c);
-        handler(ports, 0xba46, HeroHandlers::state2e);
-        handler(ports, 0xbb3e, HeroHandlers::state30);
-        handler(ports, 0xbbc4, HeroHandlers::state32);
-        handler(ports, 0xbc3e, HeroHandlers::state34);
-        handler(ports, 0xbd34, HeroHandlers::state36);
-        handler(ports, 0xb966, HeroHandlers::joyJump);
-        handler(ports, 0xb96e, HeroHandlers::levelEndStart);
-        ending(ports, 0xadde, HeroHandlers::intoWater);
-        ending(ports, 0xa8e6, HeroHandlers::throwStix);
-        ending(ports, 0xa970, HeroHandlers::hitWithStix);
-        ending(ports, 0xb6fc, HeroHandlers::teleportStart);
-        ports.put(0xbdea, c -> { // d7 = Stix's new state
-            releaseStix(c, c.d[7]);
-            Calls.scramble(c);
-        });
-        ports.put(0xf7fe, c -> {
-            stixHits(c);
-            Calls.scramble(c);
-        });
-    }
-
     // ------------------------------------------------------------------ entries from Java
 
     /**
      * Runs the handler at {@code addr} (an entry of the table 0xA014) for the joystick byte and
      * the sub-state; returns the new sub-state.
      */
-    static int handle(M68k c, int addr, int joy, int sub) {
-        HeroHandlers x = new HeroHandlers(c, joy, sub);
+    static int handle(GameMemory m, int addr, int joy, int sub) {
+        HeroHandlers x = new HeroHandlers(m, joy, sub);
         switch (addr) {
             case 0xa3b2 -> x.state00();
             case 0xa54a -> x.state02();
@@ -160,49 +87,51 @@ final class HeroHandlers {
             case 0xbbc4 -> x.state32();
             case 0xbc3e -> x.state34();
             case 0xbd34 -> x.state36();
-            default -> x.callOriginal(addr);
+            case 0xb966 -> x.joyJump();
+            case 0xb96e -> x.levelEndStart();
+            default -> throw new IllegalStateException(String.format("hero state handler $%X", addr));
         }
         return x.sub;
     }
 
     /** 0xADDE (from 0x9EFA: below the map); returns the sub-state for the epilogue. */
-    static int intoWater(M68k c, int joy, int sub) {
-        HeroHandlers x = new HeroHandlers(c, joy, sub);
+    static int intoWater(GameMemory m, int joy, int sub) {
+        HeroHandlers x = new HeroHandlers(m, joy, sub);
         x.intoWater();
         return x.sub;
     }
 
     /** 0xA8E6 (from 0x9EFA: fire released); returns the sub-state for the epilogue. */
-    static int throwStix(M68k c, int joy, int sub) {
-        HeroHandlers x = new HeroHandlers(c, joy, sub);
+    static int throwStix(GameMemory m, int joy, int sub) {
+        HeroHandlers x = new HeroHandlers(m, joy, sub);
         x.throwStix();
         return x.sub;
     }
 
     /** 0xA970 (from 0x9EFA: fire held); returns the sub-state for the epilogue. */
-    static int hitWithStix(M68k c, int joy, int sub) {
-        HeroHandlers x = new HeroHandlers(c, joy, sub);
+    static int hitWithStix(GameMemory m, int joy, int sub) {
+        HeroHandlers x = new HeroHandlers(m, joy, sub);
         x.hitWithStix();
         return x.sub;
     }
 
     /** 0xB6FC (from 0x9EFA when +$1BA is set); returns the sub-state for the epilogue. */
-    static int teleportStart(M68k c, int joy, int sub) {
-        HeroHandlers x = new HeroHandlers(c, joy, sub);
+    static int teleportStart(GameMemory m, int joy, int sub) {
+        HeroHandlers x = new HeroHandlers(m, joy, sub);
         x.teleportStart();
         return x.sub;
     }
 
     /** 0xA652 for the level start: Bubba standing (state 0); returns the sub-state. */
-    static int standing(M68k c) {
-        HeroHandlers x = new HeroHandlers(c, 0, 0);
+    static int standing(GameMemory m) {
+        HeroHandlers x = new HeroHandlers(m, 0, 0);
         x.stand();
         return x.sub;
     }
 
     /** 0xB96E for the level start with the end-of-level flag: jump of joy; returns the sub-state. */
-    static int levelEndStart(M68k c) {
-        HeroHandlers x = new HeroHandlers(c, 0, 0);
+    static int levelEndStart(GameMemory m) {
+        HeroHandlers x = new HeroHandlers(m, 0, 0);
         x.levelEndStart();
         return x.sub;
     }
@@ -283,13 +212,13 @@ final class HeroHandlers {
     // ------------------------------------------------------------------ calls out of the group
 
     /** 0x7BC8: sound n, period added, from the object obj (position: volume and side). */
-    static void sound(M68k c, int n, int period, Actor obj) {
-        Sound.play(c.mem, n, period, obj);
+    static void sound(GameMemory m, int n, int period, Actor obj) {
+        Sound.play(m, n, period, obj);
     }
 
     /** 0xAAD0 (0xAACE: period 0): a sound from Bubba. */
     private void sound(int n, int period) {
-        sound(c, n, period, m.bubba);
+        sound(m, n, period, m.bubba);
     }
 
     /** 0xFB58: effect (particles) of the given type at the object. */
@@ -307,15 +236,13 @@ final class HeroHandlers {
         Fades.request(m, routine, list, 0, 0); // 0x79EE (d0 / a2: leftovers the fade ignores)
     }
 
-    /** A pending action ($BDC6) that is none of the known ones: the original code, registers in / out. */
-    private void callOriginal(int addr) {
-        Calls.scramble(c);
-        c.d[0] = joy;
-        c.d[1] = sub & 0xffff;
-        c.a[0] = W;
-        c.a[1] = Bubba.ADDRESS;
-        Calls.call(c, addr);
-        sub = (short) c.d[1];
+    /** 0x7956: the two screens ($8282 / $8286) cleared ($9600 bytes each). */
+    private static void clearScreens(GameMemory m) {
+        int a = m.read32(0x8282), b = m.read32(0x8286); // movem.l $8282(pc) (shown $8280 by the disassembly)
+        for (int i = 0; i < 0x2580; i++) {
+            m.write32(a + 4 * i, 0);
+            m.write32(b + 4 * i, 0);
+        }
     }
 
     // ------------------------------------------------------------------ shared
@@ -872,7 +799,7 @@ final class HeroHandlers {
         }
         if (r16(W + 0x10) == 2) {
             bubba.holdsStix(0);
-            releaseStix(c, 0); // Stix leaves the hand
+            releaseStix(m, 0); // Stix leaves the hand
         }
     }
 
@@ -895,7 +822,7 @@ final class HeroHandlers {
         if (r16(W + 0x18) > 1) {
             return;
         }
-        stixHits(c);
+        stixHits(m);
     }
 
     /** 0xAA46: end of the throw / hit, back to the state saved in +$C (sub-state +$E). */
@@ -1517,7 +1444,7 @@ final class HeroHandlers {
             w16(W + 0x12, r16(W + 0x12) - 0x14);
             // 0xAA34
             bubba.holdsStix(0);
-            releaseStix(c, 6);
+            releaseStix(m, 6);
             return;
         }
         if (r16(W) == 3) {
@@ -1663,8 +1590,8 @@ final class HeroHandlers {
             w16(0x10ac4, 0);
             return;
         }
-        Ports.clearScreens(m);   // 0x7956
-        Respawn.checkPoint(c);   // 0xCAEA
+        clearScreens(m);         // 0x7956
+        Respawn.checkPoint(m);   // 0xCAEA
         w32(0x10ab6, 0x10006);
         w8(0x10aba, 0);
         fade(0x41ca, 0x999e);
@@ -1967,8 +1894,7 @@ final class HeroHandlers {
     // ------------------------------------------------------------------ 0xBDEA
 
     /** 0xBDEA: Stix leaves Bubba's hand ({@code state} = Stix's new state, a word). */
-    static void releaseStix(M68k c, int state) {
-        GameMemory m = c.mem;
+    static void releaseStix(GameMemory m, int state) {
         state &= 0xffff;
         m.stix.boxX(0xfff8);
         m.stix.boxY(0);
@@ -1999,7 +1925,7 @@ final class HeroHandlers {
         m.stix.y((dy << 16) + m.bubba.y());
         m.stix.phaseState(state);
         if (state == 6) {
-            sound(c, 0xb, 0, m.stix);
+            sound(m, 0xb, 0, m.stix);
             spin = -5;
             vx = 0;
             vy = 0;
@@ -2022,8 +1948,7 @@ final class HeroHandlers {
      * between Stix and the object, then either the "hurt" scripts of the type (definition +$18)
      * or a sound, the score and the object's end.
      */
-    static void stixHits(M68k c) {
-        GameMemory m = c.mem;
+    static void stixHits(GameMemory m) {
         bubba.world.Bubba h = m.bubba;
         int x0 = (short) (h.px() + m.read16(0xbdba) + h.pvx());
         int y0 = (short) (h.py() + m.read16(0xbdbc));
@@ -2043,7 +1968,7 @@ final class HeroHandlers {
             if (y1 <= top || y0 >= (short) (top + o.boxHeight())) {
                 continue;
             }
-            new HeroHandlers(c, 0, 0).hitObject(o, x0, y0, x1, y1);
+            new HeroHandlers(m, 0, 0).hitObject(o, x0, y0, x1, y1);
         }
     }
 
@@ -2063,7 +1988,7 @@ final class HeroHandlers {
         type += s16(type);
         if (r8(type + 0x17) == 0) {
             // 0xF95E
-            sound(c, 0xc, 0, o);
+            sound(m, 0xc, 0, o);
             int hp = (byte) (o.strength() - 2);
             o.strength(hp);
             if (hp <= 0) {
@@ -2384,7 +2309,7 @@ final class HeroHandlers {
         w8(0x10acc, 0);
         m.camera.vx(0);
         w8(0x11139, 0xff);
-        Respawn.loadObjects(c);  // 0x102C4
+        Respawn.loadObjects(m);  // 0x102C4
         fade(0x416c, 0x9966);
     }
 
@@ -2531,7 +2456,7 @@ final class HeroHandlers {
                 sub = 0x1c;
                 setState(0x36);
             }
-            default -> callOriginal(action);
+            default -> throw new IllegalStateException(String.format("pending action $%X", action));
         }
     }
 

@@ -1,11 +1,8 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
 import bubba.world.Actor;
 import bubba.world.Actors;
-
-import java.util.Map;
 
 /**
  * Bubba back at the check point and the level's objects reloaded, exact ports:
@@ -28,34 +25,10 @@ final class Respawn {
     private Respawn() {
     }
 
-    /**
-     * A hook: the routine then registers as garbage in the scramble check (no caller reads what
-     * the original leaves in them).
-     */
-    private static void add(Map<Integer, Ports.Port> ports, int addr, M68k.Hook h) {
-        ports.put(addr, c -> {
-            h.run(c);
-            Calls.scramble(c);
-        });
-    }
-
-    static void register(Map<Integer, Ports.Port> ports) {
-        add(ports, 0xcaea, Respawn::checkPoint);
-        add(ports, 0x102c4, Respawn::loadObjects);
-        add(ports, 0x10354, Respawn::killAll);
-        add(ports, 0x103aa, c -> rearm(c.mem));
-        add(ports, 0x10268, Respawn::window);
-        add(ports, 0x10184, c -> forward(c.mem, c.mem.camera.py(), 4, 0x160));
-        add(ports, 0x101bc, c -> forward(c.mem, c.mem.camera.px(), 2, 0x1a0));
-        add(ports, 0x101f4, c -> backward(c.mem, c.mem.camera.py(), 4, 0x160));
-        add(ports, 0x1022e, c -> backward(c.mem, c.mem.camera.px(), 2, 0x1a0));
-    }
-
     // ------------------------------------------------------------------ 0xCAEA
 
     /** 0xCAEA: Bubba, the camera and the status back at the check point, objects reloaded. */
-    static void checkPoint(M68k c) {
-        GameMemory m = c.mem;
+    static void checkPoint(GameMemory m) {
         bubba.world.Bubba h = m.bubba;
         int dx = m.read32(0x108ee) - h.x();
         h.x(h.x() + dx);
@@ -107,7 +80,7 @@ final class Respawn {
         m.write8(0x1112f, 0);
         m.write8(0x10a67, 0);
         m.write16(0x10abe, 0);
-        Calls.plain(c, 0x10b16 + (short) m.read16(0x10b16)); // the level's own init
+        m.levelCode.start(0x10b16 + (short) m.read16(0x10b16)); // the level's own init
         if ((m.read8(0x8276) & 0x80) != 0 && m.read8(0x8279) == 0) {
             m.write8(0x108e2, 0xff);
             m.write8(0x108e3, 0xec);
@@ -116,7 +89,7 @@ final class Respawn {
         }
         m.write8(0x8279, 0);
         m.write8(0x11139, 0xff);
-        loadObjects(c);
+        loadObjects(m);
     }
 
     // ------------------------------------------------------------------ 0x102C4
@@ -125,8 +98,7 @@ final class Respawn {
      * 0x102C4: the trigger list $178C8 rebuilt from the records at (L_082AA): pointers to every
      * record, a sentinel record before (y $8000) and one after ($7FFF), then the objects cleared.
      */
-    static void loadObjects(M68k c) {
-        GameMemory m = c.mem;
+    static void loadObjects(GameMemory m) {
         int rec = m.read32(0x82aa) - 8; // the sentinel before: 0, $8000, $8000, 0
         m.write16(rec, 0);
         m.write16(rec + 2, 0x8000);
@@ -149,7 +121,7 @@ final class Respawn {
         m.write16(rec, 0x7fff);
         m.write16(rec + 2, 0x7fff);
         m.write16(rec + 4, 0);
-        killAll(c);
+        killAll(m);
         for (int i = 0; i < Actors.SMALL_COUNT; i++) {
             m.actor(Actors.SMALL + i * Actor.SIZE).state(0);
         }
@@ -162,12 +134,11 @@ final class Respawn {
         m.write8(0x19618, 0xff);
         m.write8(0x1ac5a, 0xff);
         rearm(m);
-        window(c);
+        window(m);
     }
 
     /** 0x10354: every active object ($17514) and big object ($17596) into the kill list $17782. */
-    static void killAll(M68k c) {
-        GameMemory m = c.mem;
+    static void killAll(GameMemory m) {
         m.write16(0x17782, 0);
         m.write16(0x17844, 0);
         int active = m.read16(0x17514), big = m.read16(0x17596);
@@ -179,7 +150,7 @@ final class Respawn {
         for (int i = 0; i < big; i++, dst += 4) {
             m.write32(dst, m.read32(0x17598 + 4 * i));
         }
-        ObjectLife.endOfFrame(c); // 0xDCB6
+        ObjectLife.endOfFrame(m); // 0xDCB6
         m.write16(0x17514, 0);
         m.write16(0x17596, 0);
         m.write16(0x175d8, 0);
@@ -206,8 +177,7 @@ final class Respawn {
     }
 
     /** 0x10268: the window cursors over the trigger list, then activation (0xFEAA). */
-    static void window(M68k c) {
-        GameMemory m = c.mem;
+    static void window(GameMemory m) {
         m.write32(CURSOR_LOW, TRIGGERS + 4);
         m.write32(CURSOR_HIGH, TRIGGERS + 4);
         boolean vertical = m.read16(0x178c6) == 0;
@@ -219,7 +189,7 @@ final class Respawn {
         m.write32(CURSOR_HIGH, m.read32(CURSOR_LOW) - 4);
         int flag = vertical ? 0x8266 : 0x8264;
         m.write16(flag, 1);
-        ObjectLife.activate(c);   // 0xFEAA
+        ObjectLife.activate(m);   // 0xFEAA
         m.write16(flag, 0);
     }
 

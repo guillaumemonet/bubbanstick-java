@@ -3,9 +3,6 @@ package bubba.game;
 import bubba.world.Actor;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * 0xF04E: update of the big objects (platforms, lifts, doors...), list $17596. Exact port.
@@ -22,19 +19,14 @@ final class BigObjects {
     private BigObjects() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xf04e, BigObjects::update);
-    }
-
-    static void update(M68k c) {
-        GameMemory m = c.mem;
+    static void update(GameMemory m) {
         int n = m.read16(LIST);
         for (int i = 0; i < n; i++) { // bra to the dbra: n objects
-            one(c, m, m.actor(m.read32(LIST + 2 + 4 * i)));
+            one(m, m.actor(m.read32(LIST + 2 + 4 * i)));
         }
     }
 
-    private static void one(M68k c, GameMemory m, Actor o) {
+    private static void one(GameMemory m, Actor o) {
         if ((o.triggerFlags() & 0x08) != 0) {
             o.vx(0);
             o.vy(0);
@@ -45,13 +37,13 @@ final class BigObjects {
                 if (o.behaviour() <= 0) {
                     break;
                 }
-                BehaviourPort.engineBig(c, o);
+                BehaviourPort.engineBig(m, o);
                 if (m.read8(JUMPED) == 0) {
                     break;
                 }
                 int f = o.triggerFlags();
                 if ((f & 0x40) != 0) {
-                    kill(c, m, o);
+                    kill(m, o);
                     return;
                 }
                 if ((f & 0x20) == 0) {
@@ -75,7 +67,7 @@ final class BigObjects {
             }
             o.dx(o.px() - m.bubba.px());
             o.dy(o.py() - m.bubba.py());
-            AnimPort.run(c, o);
+            AnimPort.run(m, o);
         }
         // 0xF0EA: trigger zones
         int f = o.triggerFlags();
@@ -90,7 +82,7 @@ final class BigObjects {
             switch (act) {
                 case 0x24 -> clear(m, o, 0x08);
                 case 0x34 -> set(m, o, 0x08);
-                case 0x1c -> kill(c, m, o);
+                case 0x1c -> kill(m, o);
                 case 0x30 -> {
                     set(m, o, 0xc0);
                     swap(m, o);
@@ -104,7 +96,7 @@ final class BigObjects {
             case 0x00 -> o.triggerFlags(o.triggerFlags() ^ 0x08);
             case 0x04, 0x10, 0x28 -> set(m, o, 0x20);
             case 0x08, 0x14 -> set(m, o, 0xa0);
-            case 0x0c -> kill(c, m, o);
+            case 0x0c -> kill(m, o);
             case 0x18 -> {
                 set(m, o, 0xc0);
                 swap(m, o);
@@ -131,7 +123,7 @@ final class BigObjects {
     }
 
     /** 0xF176. */
-    private static void kill(M68k c, GameMemory m, Actor o) {
+    private static void kill(GameMemory m, Actor o) {
         o.kind(4);
         ObjectLoop.destroyLater(m, o);
     }

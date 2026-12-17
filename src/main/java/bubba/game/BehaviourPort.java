@@ -3,7 +3,6 @@ package bubba.game;
 import bubba.world.Actor;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
 
 /**
  * Exact port of the object behaviour interpreters: engine 0 (0xE6EC, table 0xE39A), engine 4
@@ -25,35 +24,22 @@ final class BehaviourPort {
     private BehaviourPort() {
     }
 
-    static void engine0(M68k c) {
-        run(c, c.mem.actor(c.a[5]), 0xe39a);
-    }
-
-    static void engine4(M68k c) {
-        run(c, c.mem.actor(c.a[5]), 0xe2f2);
-    }
-
-    static void engine8(M68k c) {
-        run(c, c.mem.actor(c.a[5]), 0xe442);
-    }
-
     /** 0xF00C: big objects' interpreter (table 0xEF64), called by 0xF04E. */
-    static void engineBig(M68k c, Actor o) {
-        run(c, o, 0xef64);
+    static void engineBig(GameMemory m, Actor o) {
+        run(m, o, 0xef64);
     }
 
     /** The behaviour script of o for one frame, by the engine routine of its type (table 0xDF2C). */
-    static void engine(M68k c, Actor o, int routine) {
+    static void engine(GameMemory m, Actor o, int routine) {
         switch (routine) {
-            case 0xe6ec -> run(c, o, 0xe39a);
-            case 0xe4ea -> run(c, o, 0xe2f2);
-            case 0xeaae -> run(c, o, 0xe442);
+            case 0xe6ec -> run(m, o, 0xe39a);
+            case 0xe4ea -> run(m, o, 0xe2f2);
+            case 0xeaae -> run(m, o, 0xe442);
             default -> throw new IllegalStateException(String.format("behaviour engine $%X of %s", routine, o));
         }
     }
 
-    private static void run(M68k c, Actor o, int table) {
-        GameMemory m = c.mem;
+    private static void run(GameMemory m, Actor o, int table) {
         o.lastX(o.x());
         o.lastY(o.y());
         int a4 = o.behaviour();
@@ -65,7 +51,7 @@ final class BehaviourPort {
                 throw new IllegalStateException(String.format("behaviour opcode $%X at $%X", op, a4 - 2));
             }
             int handler = entry + 2 + (short) m.read16(entry + 2);
-            int next = handle(c, m, o, table, handler, a4);
+            int next = handle(m, o, table, handler, a4);
             if (next == Integer.MIN_VALUE) {
                 return; // frame ended (stored by endFrame)
             }
@@ -91,7 +77,7 @@ final class BehaviourPort {
     }
 
     /** One opcode; returns the next script pointer, or MIN_VALUE when the frame ended. */
-    private static int handle(M68k c, GameMemory m, Actor o, int table, int h, int a4) {
+    private static int handle(GameMemory m, Actor o, int table, int h, int a4) {
         switch (h) {
             case 0xe6f4 -> { // destroy (0xDC90), end of frame
                 ObjectLoop.destroyLater(m, o);
@@ -142,7 +128,7 @@ final class BehaviourPort {
             case 0xe754 -> { // native routine
                 int d0 = (short) m.read16(a4);
                 a4 += 2;
-                return Calls.script(c, a4 - 2 + d0, o, a4);
+                return m.levelCode.script(a4 - 2 + d0, o, a4);
             }
             case 0xe75e -> { // call
                 o.behaviourReturn(a4 + 2);
@@ -180,7 +166,7 @@ final class BehaviourPort {
             case 0xe7b4, 0xea34, 0xea50 -> { // create an object
                 int type = m.read16(a4);
                 a4 += 2;
-                AnimPort.spawn(c, m, o, h == 0xe7b4 ? 0x34 : h == 0xea34 ? 0x98 : 0x9c, type, a4);
+                AnimPort.spawn(m, o, h == 0xe7b4 ? 0x34 : h == 0xea34 ? 0x98 : 0x9c, type, a4);
                 return a4;
             }
             case 0xe7c6 -> { // effect 0xFB58
@@ -318,50 +304,19 @@ final class BehaviourPort {
                 return count(m, o, a4, n, 6);
             }
             case 0xeab6 -> { // engine 8 (and engine 0 $AC): physics step
-                int next = ObjectPhysics.step(c, o, a4);
+                int next = ObjectPhysics.step(m, o, a4);
                 return endFrame(m, o, next);
             }
             case 0xe53e -> { // engine 4: move n, vx, vy (words) with map collisions
-                return collisionMove(c, m, o, a4, a4, false);
+                return collisionMove(m, o, a4, a4, false);
             }
             case 0xe522 -> { // engine 4: same with vx, vy in bytes (expanded to $17CD8)
                 m.write16(0x17cd8, m.read16(a4));
                 m.write16(0x17cda, (byte) m.read8(a4 + 2));
                 m.write16(0x17cdc, (byte) m.read8(a4 + 3));
-                return collisionMove(c, m, o, a4, 0x17cd8, true);
+                return collisionMove(m, o, a4, 0x17cd8, true);
             }
-            case 0xe292 -> { // zone +$54 entered once (bit 7 of its first byte): script +$50 / +$36, end
-                int a0 = o.record();
-                boolean go = (m.read8(a0 + 6) & 0x40) != 0;
-                if (!go) {
-                    int v = m.read8(a0);
-                    m.write8(a0, v | 0x80);
-                    go = (v & 0x80) == 0;
-                }
-                if (go) {
-                    o.animation(o.animationReturn());
-                }
-                return Integer.MIN_VALUE; // the original ends the frame with RTS (+$10 kept)
-            }
-            default -> { // not ported yet: original fragment until it is back at the dispatcher
-                c.a[3] = table;
-                c.a[4] = a4;
-                c.a[5] = o.address;
-                c.d[1] = (c.d[1] & 0xffff0000) | (op(m, a4 - 2) & 0xffff);
-                int sp = c.a[7];
-                int stop = c.runFragment(h, new int[]{DISPATCH, END}, sp, 5_000_000);
-                if (stop < 0) {
-                    // the fragment ended the frame itself with RTS (its saved registers popped):
-                    // leave the return address in place for the hook epilogue
-                    c.a[7] = sp;
-                    return Integer.MIN_VALUE;
-                }
-                c.a[5] = o.address;
-                if (stop == END) {
-                    return endFrame(m, o, c.a[4]);
-                }
-                return c.a[4];
-            }
+            default -> throw new IllegalStateException(String.format("behaviour handler $%X of %s", h, o));
         }
     }
 
@@ -372,7 +327,7 @@ final class BehaviourPort {
      * $FF / 1 (the position is snapped to the block edge and that velocity cleared). Ends the
      * frame itself (0xE51C: script pointer stored, velocity kept).
      */
-    private static int collisionMove(M68k c, GameMemory m, Actor o, int a4, int ops, boolean bytes) {
+    private static int collisionMove(GameMemory m, Actor o, int a4, int ops, boolean bytes) {
         o.landed(0);
         o.mapHits(0);
         boolean setVel = (short) m.read16(ops) >= 0;

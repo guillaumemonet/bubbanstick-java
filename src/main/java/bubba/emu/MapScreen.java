@@ -41,13 +41,13 @@ public final class MapScreen {
         GameEmulator emu = new GameEmulator(assets, LevelData.stage(assets, stageIndex + 1), 3, 6, null);
         this.interpreted = interpreted;
         m = emu.ram;
-        c = emu.cpu;
+        c = interpreted ? emu.cpu() : null;
         m.write16(0x7ef8, stageIndex);
         m.enableBlitter();
         display = new AmigaDisplay(m);
-        c.a[7] = GameMemory.STACK_TOP - 4;
-        m.write32(c.a[7], RETURN);
         if (interpreted) {
+            c.a[7] = GameMemory.STACK_TOP - 4;
+            m.write32(c.a[7], RETURN);
             c.hook(0x6ef8, x -> { });  // map.np loaded from the disk: played in Java
             c.hook(0x1bade, x -> { }); // module player
         }
@@ -60,7 +60,7 @@ public final class MapScreen {
         }
         m.write8(0x8269, joy);
         if (!interpreted) {
-            done = !bubba.game.Ports.mapFrame(c, state);
+            done = !bubba.game.MapPorts.frame(m, state);
             return !done;
         }
         int stop = c.runUntil(pc, new int[]{0x1ae0, RETURN}, 50_000_000);

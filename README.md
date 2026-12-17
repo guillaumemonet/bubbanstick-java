@@ -39,9 +39,8 @@ The game is rebuilt routine by routine from the disassembly of the original exec
 
 ### Progress
 
-**Everything the game executes is in Java**: in game as well as at stage startup,
-the interpreter no longer executes a single instruction of the original (measured by `bubba.dev.Coverage`
-over 15,000 frames of random play and the 5 stages), and every routine named by the scripts of the
+**Everything the game executes is in Java**: the game no longer even creates
+the 68000 interpreter, which only serves the checks, and every routine named by the scripts of the
 5 stages has its Java port, including those random play does not reach. All ported routines are verified
 against the original, including its quirks, which are part of the game's behavior. The only
 intended differences are the patches listed below.
@@ -55,8 +54,7 @@ The remake deliberately fixes these bugs of the original:
 | Thrown Stix killing an enemy that has no "hurt" animation (routine `$C1D6`, called by `$BEA8`) | Stix's address is lost (register `a0` overwritten by `$DC90`): the impact effect is created at a meaningless position and is not seen where Stix hit | the impact effect is shown where Stix hit |
 
 **Still to do**:
-- the code of the levels (scripts, particles, block animations, boss) no longer goes through
-  68000 registers, and Bubba, Stix, the objects and the camera are Java objects; the global
+- Bubba, Stix, the objects and the camera are Java objects; the global
   variables, the object lists and the particles are still in the game's memory, laid out as in
   the original.
 
@@ -133,9 +131,9 @@ src/main/java/bubba/
   entity/   sprites, animation and behavior virtual machines
   emu/      execution of the original game loop, status bar, sounds
   world/    Bubba, Stix, the level objects and the camera as Java objects
-  game/     original routines ported to Java (Ports = registry of ports)
+  game/     original routines ported to Java (Ports = their addresses, for the checks)
   cpu/      68000 interpreter and memory (verification oracle)
-  dev/      development tools: screenshots, coverage, port fuzzing
+  dev/      development tools: screenshots, port fuzzing
 ```
 
 ## Legal Notice & Game Assets

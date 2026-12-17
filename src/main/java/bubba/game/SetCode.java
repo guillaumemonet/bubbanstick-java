@@ -5,7 +5,6 @@ import bubba.world.Actor;
 import static bubba.game.Regs.*;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
 import bubba.entity.natives.NativeContext;
 
 /**
@@ -26,16 +25,16 @@ final class SetCode {
                 r.start(0x11caa, SetCode::stage1Start);
                 r.start(0x12346, m -> checkCode(m, 0x13e96, 0xb043ac46));
                 r.start(0x13636, SetCode::stage1SecondPart);
-                r.block(0x11ce0, (c, entryEnd) -> stage1Lights(c.mem, entryEnd));
+                r.block(0x11ce0, (m, entryEnd) -> stage1Lights(m, entryEnd));
                 r.particle(0x12f86, SetCode::particleEnd);
             }
             case "5" -> {
                 r.start(0x12612, SetCode::stage2Start);
                 r.start(0x1258c, SetCode::stage2MapHalf);
                 r.block(0x12c18, SetCode::stage2Callback);
-                r.block(0x12c12, (c, entryEnd) -> {
-                    c.mem.write16(entryEnd - 0x16, 1);
-                    stage2Callback(c, entryEnd);
+                r.block(0x12c12, (m, entryEnd) -> {
+                    m.write16(entryEnd - 0x16, 1);
+                    stage2Callback(m, entryEnd);
                 });
                 r.action(0x1302e, SetCode::stage2Bounce);
                 r.script(0x15f40, SetCode::scriptAfterCheck);
@@ -48,7 +47,7 @@ final class SetCode {
             case "3" -> {
                 r.start(0x11376, SetCode::stage3LevelStart);
                 r.start(0x12cf0, SetCode::stage3Start);
-                r.block(0x12d26, (c, entryEnd) -> stage3Lava(c.mem, entryEnd));
+                r.block(0x12d26, (m, entryEnd) -> stage3Lava(m, entryEnd));
                 r.script(0x15836, SetCode::scriptAfterCheck);
                 r.action(0x1430e, SetCode::stage3NearB7);
                 r.action(0x144ae, (m, o) -> o.varLong(o.vy()));
@@ -75,9 +74,9 @@ final class SetCode {
                     m.write32(0x10ad4, 0x03060700);
                     checkCode(m, 0x14720, 0xb043b4fc);
                 });
-                r.block(0x12586, (c, entryEnd) -> {
-                    c.mem.write16(entryEnd - 0x16, 1);
-                    stage4Current(c.mem, entryEnd);
+                r.block(0x12586, (m, entryEnd) -> {
+                    m.write16(entryEnd - 0x16, 1);
+                    stage4Current(m, entryEnd);
                 });
                 r.particle(0x1323a, (m, p) -> {
                     m.write32(p + 2, 0);
@@ -93,7 +92,7 @@ final class SetCode {
                 r.start(0x137f8, SetCode::stage5Water);
                 r.start(0x16d2e, SetCode::stage5SecondPart);
                 r.start(0x129a2, SetCode::stage5Blocks);
-                r.block(0x129ee, (c, entryEnd) -> stage5Callback(c.mem, entryEnd));
+                r.block(0x129ee, (m, entryEnd) -> stage5Callback(m, entryEnd));
                 r.particle(0x12622, (m, p) -> m.write32(0x12d5e, 0));
                 r.action(0x12fcc, (m, o) -> {
                     m.write32(0x1112a, o.address);
@@ -332,8 +331,7 @@ final class SetCode {
      * Stage 2, $12C18: callback. When $10AD9 is set: the other half of the map ($10A42
      * inverted, $1258C), the byte $12C57 (cleared by $1258C) kept, the objects reloaded.
      */
-    static void stage2Callback(M68k c, int entryEnd) {
-        GameMemory m = c.mem;
+    static void stage2Callback(GameMemory m, int entryEnd) {
         m.write16(entryEnd - 0x10, 0);
         if (m.read8(0x10ad9) == 0) {
             return;
@@ -345,7 +343,7 @@ final class SetCode {
         stage2MapHalf(m);
         m.write8(0x12c57, kept);
         m.write8(0x11139, 0);
-        Respawn.loadObjects(c);
+        Respawn.loadObjects(m);
     }
 
     /**

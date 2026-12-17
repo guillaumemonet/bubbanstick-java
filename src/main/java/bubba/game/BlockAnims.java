@@ -1,9 +1,6 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * Block graphics animation, exact ports:
@@ -25,13 +22,7 @@ final class BlockAnims {
     private BlockAnims() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xc6b4, BlockAnims::run);
-        ports.put(0x51d4, BlockAnims::phase);
-    }
-
-    static void phase(M68k c) {
-        GameMemory m = c.mem;
+    static void phase(GameMemory m) {
         int max = (short) m.read16(0x10a60);
         int v = (short) (m.read16(0x10a64) + m.read16(0x10a62));
         if (max <= v) {
@@ -40,8 +31,7 @@ final class BlockAnims {
         m.write16(0x10a64, v);
     }
 
-    static void run(M68k c) {
-        GameMemory m = c.mem;
+    static void run(GameMemory m) {
         int count = m.read16(QUEUE);
         int e = QUEUE + 2;
         for (int left = count - 1; left >= 0; left--) {
@@ -66,7 +56,7 @@ final class BlockAnims {
             int d1 = frame * m.read16(e + 8);
             if ((short) m.read16(e + 10) < 0) {
                 int routine = -m.read32(e + 10);
-                Calls.blockAnimation(c, routine, e + 0x16);
+                m.levelCode.blockAnimation(routine, e + 0x16);
             } else {
                 int src = d1 + m.read32(e + 10);
                 int dst = m.read32(e + 14);

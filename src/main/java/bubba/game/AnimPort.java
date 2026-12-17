@@ -3,28 +3,21 @@ package bubba.game;
 import bubba.world.Actor;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
 
 /**
  * Exact port of the object animation interpreter 0xDF38 (jump table 0xDF4C), a5 = object.
  * The script pointer is +$0C (0 = none); the routine runs opcodes until one yields, then stores
  * the pointer back (0xDF46). Calls to other routines of the game (sound 0x7BC8/0x7BCA, spawn
- * 0x107B2, effect 0xFB58, destruction 0xDC90, native code of the scripts) go through
- * {@link Calls#call}, i.e. their Java port when there is one.
+ * 0x107B2, effect 0xFB58, destruction 0xDC90, native code of the scripts) are plain
+ * Java calls; those of the level go through {@link bubba.world.LevelCode}.
  */
 final class AnimPort {
 
     private AnimPort() {
     }
 
-    /** 0xDF38 (hook: a5 = object). */
-    static void run(M68k c) {
-        run(c, c.mem.actor(c.a[5]));
-    }
-
     /** 0xDF38: one frame of the animation script (+$0C) of the object o. */
-    static void run(M68k c, Actor o) {
-        GameMemory m = c.mem;
+    static void run(GameMemory m, Actor o) {
         int a4 = o.animation();
         if (a4 == 0) {
             return;
@@ -54,7 +47,7 @@ final class AnimPort {
                 case 0x0c -> { // native 68k routine: jsr -2(a4,d0) with a4 after the operand
                     int d0 = (short) m.read16(a4);
                     a4 += 2;
-                    a4 = Calls.script(c, a4 - 2 + d0, o, a4);
+                    a4 = m.levelCode.script(a4 - 2 + d0, o, a4);
                 }
                 case 0x10 -> { // call
                     o.animationReturn(a4 + 2);
@@ -98,7 +91,7 @@ final class AnimPort {
                 case 0x34, 0x84, 0x88 -> { // create an object (0xE080 / 0xE236 / 0xE252)
                     int d0 = m.read16(a4);
                     a4 += 2;
-                    spawn(c, m, o, op, d0, a4);
+                    spawn(m, o, op, d0, a4);
                 }
                 case 0x38 -> { // effect 0xFB58
                     ObjectLoop.effect(m, o, m.read16(a4));
@@ -248,7 +241,7 @@ final class AnimPort {
     }
 
     /** Spawn opcodes shared with the behaviour interpreter (0xE080 / 0xE236 / 0xE252 ...). */
-    static void spawn(M68k c, GameMemory m, Actor o, int op, int type, int a4) {
+    static void spawn(GameMemory m, Actor o, int op, int type, int a4) {
         Actor child = ObjectLife.spawnChild(m, o, type & 0xffff);
         if (child == null) {
             return;

@@ -5,9 +5,6 @@ import bubba.world.Bubba;
 import bubba.world.Stix;
 
 import bubba.cpu.GameMemory;
-import bubba.cpu.M68k;
-
-import java.util.Map;
 
 /**
  * 0xBEA8: Stix once thrown (or planted, or coming back), state +$9C. Exact port, with the
@@ -33,54 +30,22 @@ final class StixPort {
 
     private static final int FLAGS = 0x1750b;
 
-
     private StixPort() {
     }
 
-    static void register(Map<Integer, Ports.Port> ports) {
-        ports.put(0xbea8, StixPort::run);
-    }
-
-    /** Registers d0-d7 / a3 / a5 kept as in the original around the calls it makes. */
+    /** The memory and the few helpers the states share. */
     private static final class St {
-        final M68k c;
         final GameMemory m;
-        int d0, d1, d2, d3, d5, d6, d7, a3, a5;
 
-        St(M68k c) {
-            this.c = c;
-            m = c.mem;
+        St(GameMemory m) {
+            this.m = m;
         }
 
         int w(int a) {
             return (short) m.read16(a);
         }
 
-        void call(int addr) {
-            c.d[0] = d0;
-            c.d[1] = d1;
-            c.d[2] = d2;
-            c.d[3] = d3;
-            c.d[5] = d5;
-            c.d[6] = d6;
-            c.d[7] = d7;
-            c.a[0] = Stix.ADDRESS;
-            c.a[1] = Bubba.ADDRESS;
-            c.a[3] = a3;
-            c.a[5] = a5;
-            Calls.call(c, addr);
-            d0 = c.d[0];
-            d1 = c.d[1];
-            d2 = c.d[2];
-            d3 = c.d[3];
-            d5 = c.d[5];
-            d6 = c.d[6];
-            d7 = c.d[7];
-            a3 = c.a[3];
-            a5 = c.a[5];
-        }
-
-        /** 0xBDD8: sound d0 at Stix (all registers kept). */
+        /** 0xBDD8: sound n at Stix. */
         void sound(int n) {
             Sound.play(m, n, 0, m.stix);
         }
@@ -91,9 +56,8 @@ final class StixPort {
         }
     }
 
-    static void run(M68k c) {
-        St s = new St(c);
-        GameMemory m = s.m;
+    static void run(GameMemory m) {
+        St s = new St(m);
         m.stix.flags(m.stix.flags() & 0xff7d);
         int state = (short) s.m.stix.phaseState();
         if (state > 4) {
@@ -482,50 +446,25 @@ final class StixPort {
     /** 0xC118: the enemies (+$9D hit points) touched. */
     private static void enemies(St s) {
         GameMemory m = s.m;
-        int x = (short) s.m.stix.px(), y = (short) s.m.stix.py();
-        s.d0 = x - 0xc;
-        s.d1 = y - 4;
-        s.d2 = x + 0xc;
-        s.d3 = y + 4;
-        s.a3 = 0x17516;
-        int n = m.read16(0x17514);
-        if (m.read16(0xbda4) == 0x34) {
-            n = 0;
-        }
-        s.d7 = n - 1;
-        while (s.d7 >= 0) {
-            Actor o = m.actor(m.read32(s.a3));
-            s.a3 += 4;
-            s.a5 = o.address;
-            if (o.strength() != 0 && o.timer() == 0 && inside(s, o)) {
+        int x = (short) m.stix.px(), y = (short) m.stix.py();
+        int n = m.read16(0xbda4) == 0x34 ? 0 : m.read16(0x17514);
+        for (int i = 0; i < n; i++) {
+            Actor o = m.actor(m.read32(0x17516 + 4 * i));
+            if (o.strength() != 0 && o.timer() == 0 && inside(o, x - 0xc, y - 4, x + 0xc, y + 4)) {
                 hit(s, o);
             }
-            s.d7 = (short) (s.d7 - 1);
         }
         if (m.read8(0xbdd6) != 0) {
-            s.a5 = Stix.ADDRESS;
-            s.d0 = 0x18;
-            s.call(0xfb58);
+            ObjectLoop.effect(m, m.stix, 0x18);
             m.write8(0xbdd6, 0);
         }
     }
 
-    private static boolean inside(St s, Actor o) {
-        GameMemory m = s.m;
-        int e = (short) (o.px() + o.boxX());
-        if ((short) s.d2 <= e) {
-            return false;
-        }
-        e = (short) (e + o.boxWidth());
-        if ((short) s.d0 >= e) {
-            return false;
-        }
-        e = (short) (o.py() + o.boxY());
-        if ((short) s.d3 <= e) {
-            return false;
-        }
-        e = (short) (e + o.boxHeight());
-        return (short) s.d1 < e;
+    /** The object's box and the box (x0, y0)-(x1, y1) touch (word arithmetic, as the original). */
+    private static boolean inside(Actor o, int x0, int y0, int x1, int y1) {
+        int left = (short) (o.px() + o.boxX()), top = (short) (o.py() + o.boxY());
+        return (short) x1 > left && (short) x0 < (short) (left + o.boxWidth())
+                && (short) y1 > top && (short) y0 < (short) (top + o.boxHeight());
     }
 
     /**
@@ -549,22 +488,14 @@ final class StixPort {
         m.stix.phaseState(0xa);
         s.flag(2, false);
         o.touchedLow(0xff);
-        s.d5 = (vx & 0xffff0000) | o.px();
-        s.d6 = (vy & 0xffff0000) | o.type();
-        s.d6 = (s.d6 & 0xffff0000) | ((s.d6 * 2) & 0xffff);
-        int a4 = 0x111a6 + (short) s.d6;
+        int a4 = 0x111a6 + (short) (o.type() * 2); // the type's definition
         a4 += (short) m.read16(a4);
         if (m.read8(a4 + 0x17) == 0) {
             int left = (o.strength() - 1) & 0xff;
             o.strength(left);
             if (left == 0) {
                 HeroContacts.addScore(m, o);
-                s.d5 = (s.d5 & 0xffff0000) | (s.d0 & 0xffff);
-                s.d6 = (s.d6 & 0xffff0000) | (s.d1 & 0xffff);
-                s.a5 = o.address;
-                s.call(0xdc90);
-                s.d1 = (s.d1 & 0xffff0000) | (s.d6 & 0xffff);
-                s.d0 = (s.d0 & 0xffff0000) | (s.d5 & 0xffff);
+                ObjectLoop.destroyLater(m, o);
             }
             o.timer(8);
             return;

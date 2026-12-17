@@ -43,6 +43,11 @@ public final class NativeContext {
         }
     }
 
+    /** $107B2: a new object of definition {@code index} at the parent's position; null if none is free. */
+    public bubba.world.Actor spawn(bubba.world.Actor parent, int index) {
+        return game == null ? null : bubba.game.Ports.spawnChild(ram, parent, index & 0xffff);
+    }
+
     /**
      * Call a shared routine of the game code (e.g. the map collision routines $F222 / $F3E6)
      * through the 68000 interpreter, for ports that have not reimplemented it. {@code d} and

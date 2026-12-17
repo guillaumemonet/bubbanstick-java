@@ -24,6 +24,9 @@ final class Stage3Natives {
         r.put(0x4a9a, (c, o, a4) -> copyMotionTo(c, o, a4, 0x10aee));
         r.put(0x4d0e, (c, o, a4) -> copyMotionTo(c, o, a4, 0x10af2));
         r.put(0x22b2, Stage3Natives::walkerWatch);
+        r.put(0x14726 - SET, Stage3Natives::turnOnWall);
+        r.put(0x15834 - SET, (c, o, a4) -> a4); // $15834: rts
+        CommonNatives.register(r, 0x19a0);
         r.put(0x22e2, Stage3Natives::walkerStep);
         r.put(0x2830, Stage3Natives::bobInit);
         r.put(0x285e, Stage3Natives::bobVelocity);
@@ -425,6 +428,23 @@ final class Stage3Natives {
         Actor other = c.ram.actor(c.ram.read32(pointer));
         other.x(o.x());
         other.vx(o.vx());
+        return a4;
+    }
+
+    /** $14726: wall hit ahead (+$50 = the speed kept): turns around (2 pixels a frame if it was 0). */
+    static int turnOnWall(NativeContext c, Actor o, int a4) {
+        if (((byte) o.wallHit() ^ (short) o.behaviourReturnHigh()) < 0) {
+            return a4;
+        }
+        int v = -o.behaviourReturn();
+        if (v == 0) {
+            o.facing(1);
+            o.spriteBase(0);
+            v = 0x20000;
+        }
+        o.vx(v);
+        o.facing(-o.facing());
+        o.spriteBase(o.spriteBase() ^ 0x8000);
         return a4;
     }
 }

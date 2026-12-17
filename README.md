@@ -41,7 +41,8 @@ The game is rebuilt routine by routine from the disassembly of the original exec
 
 **Everything the game executes is in Java**: in game as well as at stage startup,
 the interpreter no longer executes a single instruction of the original (measured by `bubba.dev.Coverage`
-over 15,000 frames of random play and the 5 stages). All ported routines are verified
+over 15,000 frames of random play and the 5 stages), and every routine named by the scripts of the
+5 stages has its Java port, including those random play does not reach. All ported routines are verified
 against the original, including its quirks, which are part of the game's behavior. The only
 intended differences are the patches listed below.
 

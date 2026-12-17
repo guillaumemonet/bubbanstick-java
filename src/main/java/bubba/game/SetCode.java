@@ -738,6 +738,18 @@ final class SetCode {
         checkCode(m, 0x15836, 0xb043c7e6, returnSlot);
     }
 
+    /** Stage 1, $12F86: a particle of the effect $8E at the end of its motion: other animation, stopped. */
+    private static void particleEnd(GameMemory m, int particle) {
+        if (m.read16(particle + 0x40) == 1) {
+            m.write16(particle + 0x0c, m.read16(0x12fb4));
+            m.write32(particle + 6, 0x12fb6);
+            m.write16(particle + 0x0a, 1);
+            m.write16(particle + 0x40, 0xfff8);
+            m.write32(particle + 0x14, 0x13e58);
+            m.write32(particle + 2, 0);
+        }
+    }
+
     /** Stage 3, $11376: level start; callback $12D26 started. */
     static int stage3LevelStart(GameMemory m, int dest) {
         m.write16(0x10ac4, 0x19);
@@ -1302,6 +1314,7 @@ final class SetCode {
                     }
                     callbackRegs(c, 0x11ce0, oldCount, end);
                 });
+                add(m, 0x12f86, c -> particleEnd(c.mem, c.a[0]));
                 add(m, 0x12346, c -> {
                     checkCode(c.mem, 0x13e96, 0xb043ac46, c.a[7]);
                     checkRegs(c, 0x13e96, 0xb043ac46);

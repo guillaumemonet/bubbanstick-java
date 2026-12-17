@@ -53,7 +53,8 @@ public final class PortFuzz {
         byte[] base = m.snapshot();
         int[] regs = c.saveRegisters();
         Random rnd = new Random(routine);
-        int bad = 0, skipped = 0;
+        int bad = 0, skipped = 0, jumps = 0;
+        boolean script = bubba.entity.natives.Natives.find(level.fileId(), routine - GameMemory.SET_BASE) != null;
         int sp = regs[15];
         for (int t = 0; t < trials; t++) {
             m.restore(base);
@@ -75,6 +76,9 @@ public final class PortFuzz {
                 m.write32(0x17506, rnd.nextBoolean() ? o : 0);
                 m.write32(0x1098a, (m.read16(o + 2) + rnd.nextInt(64) - 32) << 16);
                 m.write32(0x1098e, (m.read16(o + 6) + rnd.nextInt(64) - 32) << 16);
+                if (Boolean.getBoolean("fuzz.script")) {
+                    setupScript(c, m, rnd, o, Integer.parseInt(args[1]));
+                }
                 if (args[1].equals("5") && routine >= 0x12300 && routine < 0x17000) {
                     setupBoss(c, m, rnd, n);
                 }
@@ -135,6 +139,16 @@ public final class PortFuzz {
             Ports.runJava(c, routine);
             byte[] mine = m.snapshot();
             int[] mineRegs = c.saveRegisters();
+            if (script && origRegs[12] != mineRegs[12]) { // where the script goes on
+                if (bad < 10) {
+                    System.out.printf("trial %d: script original %X java %X%n", t, origRegs[12], mineRegs[12]);
+                }
+                bad++;
+                continue;
+            }
+            if (origRegs[12] != setRegs[12]) {
+                jumps++;
+            }
             if (Boolean.getBoolean("fuzz.regs")) {
                 for (int r = 0; r < 15; r++) {
                     if (r != 7 && origRegs[r] != mineRegs[r]) {
@@ -161,7 +175,86 @@ public final class PortFuzz {
                 }
             }
         }
-        System.out.printf("$%X: %d trials, %d skipped, %d different, %d idle%n", routine, trials, skipped, bad, idle);
+        System.out.printf("$%X: %d trials, %d skipped, %d different, %d idle, %d script jumps%n",
+                routine, trials, skipped, bad, idle, jumps);
+    }
+
+    /**
+     * -Dfuzz.script=true: the routines only rare scripts name. The object near Bubba with random
+     * run-time fields, Bubba, Stix and the work bytes of the level in plausible states.
+     */
+    private static void setupScript(M68k c, GameMemory m, Random r, int o, int stage) {
+        int h = 0x10910, s = 0x10988;
+        int[] spread = {4, 24, 80, 400};
+        int near = spread[r.nextInt(4)];
+        m.write32(o + 2, (m.read16(h + 2) + r.nextInt(2 * near + 1) - near) << 16 | r.nextInt(0x10000));
+        m.write32(o + 6, (m.read16(h + 6) + r.nextInt(2 * near + 1) - near) << 16 | r.nextInt(0x10000));
+        m.write32(s + 2, (m.read16(o + 2) + r.nextInt(41) - 20) << 16);
+        m.write32(s + 6, (m.read16(o + 6) + r.nextInt(81) - 40) << 16);
+        for (int a : new int[]{o + 0x28, o + 0x2c, h + 0x28, h + 0x2c, h + 0x40, o + 0x36, o + 0x44, o + 0x50}) {
+            m.write32(a, r.nextInt(4) == 0 ? 0 : r.nextInt(0x200000) - 0x100000);
+        }
+        for (int f : new int[]{0x30, 0x32, 0x33, 0x62, 0x64, 0x66, 0x69, 0x9e, 0x9f}) {
+            m.write8(o + f, new int[]{0, 0, 1, 0xff, r.nextInt(256)}[r.nextInt(5)]);
+        }
+        m.write8(o + 0x6d, r.nextInt(4));
+        for (int f : new int[]{0x46, 0x48, 0x4a, 0x86, 0x88}) {
+            m.write16(o + f, r.nextInt(60) - 30);
+        }
+        m.write16(o + 0x0a, 2 * r.nextInt(0x180));
+        m.write16(o + 0xa0, r.nextBoolean() ? 0x8000 : 0);
+        m.write32(0x10894, r.nextInt());
+        m.write32(0x10898, r.nextInt());
+        m.write8(h + 0x71, r.nextInt(3) == 0 ? 0xff : 0);
+        m.write16(s + 0x9c, new int[]{0xfffe, 0, 2, 4, 6, 6, 6, 8, 0xa}[r.nextInt(9)]);
+        m.write16(0xbda4, r.nextInt(4) == 0 ? 0x34 : 0);
+        m.write16(0x108c0, r.nextInt(10));
+        m.write8(0x1112f, r.nextBoolean() ? 0xff : 0);
+        m.write32(0x11130, r.nextInt());
+        m.write16(0x11134, m.read16(h + 2) + (r.nextInt(3) == 0 ? 0 : r.nextInt(101) - 50));
+        m.write16(0x11136, m.read16(h + 6) + (r.nextInt(3) == 0 ? 0 : r.nextInt(101) - 50));
+        m.write16(0x10ad4, r.nextInt(0x10000));
+        m.write16(0x10ad6, r.nextInt(0x10000));
+        m.write8(0x10ad5, new int[]{0, 1, 0xff}[r.nextInt(3)]);
+        m.write16(0x10ada, 4 * r.nextInt(9));
+        m.write16(0x10adc, r.nextBoolean() ? 0 : r.nextInt(0x1000));
+        m.write16(0x10ade, r.nextInt(10));
+        m.write16(0x10ae0, r.nextBoolean() ? 0 : m.read16(o + 2) + r.nextInt(9) - 4);
+        switch (Integer.getInteger("fuzz.var", 0)) { // what +$44 is for the routine
+            case 1 -> m.write16(o + 0x44, 1 + r.nextInt(4)); // a small number
+            case 2 -> m.write32(o + 0x44, m.read32(0x17516 + 4 * r.nextInt(Math.max(1, m.read16(0x17514))))); // an object
+            case 3 -> m.write16(o + 0x48, 0xa2 + r.nextInt(5)); // type created at (+$44, +$46)
+            case 4 -> m.write16(o + 0x44, m.read16(0x10ade));
+            default -> {
+            }
+        }
+        if (stage == 2) {
+            for (int a = 0x12c4a; a <= 0x12c66; a++) {
+                m.write8(a, r.nextInt(3) == 0 ? r.nextInt(5) : 0);
+            }
+            m.write8(0x12c4e, 2 * r.nextInt(5));
+            int list = 0x17514;
+            m.write32(0x10aac, list);
+            m.write16(list, 1 + r.nextInt(6));
+            for (int i = 0; i < m.read16(list); i++) {
+                m.write32(list + 2 + 4 * i, 0x17ed8 + 0xba * i);
+                m.write16(m.read32(list + 2 + 4 * i) + 0x5c, r.nextInt(3) == 0 ? 0x7e : 0x10);
+            }
+        } else if (stage == 4) {
+            m.write32(0x10a5e, r.nextInt(0x4000000));
+            m.write16(0x175d8, r.nextInt(16));
+            m.write8(0x12f8c, r.nextInt(12));
+            m.write8(0x12f8d, r.nextInt(4));
+            m.write16(o + 0x48, r.nextInt(4));
+        }
+        if (stage == 1) {
+            m.write16(o + 0x46, r.nextInt(4));
+            m.write16(o + 0x48, r.nextInt(4));
+            m.write16(o + 0x4a, r.nextInt(4));
+            int p = 0x195d6 + 0x44 * (1 + r.nextInt(8));
+            m.write16(p + 0x40, r.nextInt(3));
+            c.a[0] = p; // a particle, for its callbacks
+        }
     }
 
     /** Stage 5 boss: the parts $10AEA-$10AFE on random objects, their fields random. */

@@ -24,6 +24,41 @@ final class Stage4Natives {
 
     static void register(Map<Integer, NativeRoutine> r) {
         r.put(0x2060, Stage4Natives::aboveWater44);
+        CommonNatives.register(r, 0x88a);
+        r.put(0x12d44 - SET, (c, o, a4) -> { // the water rises
+            c.ram.write16(0x10a54, c.ram.read16(0x10a54) - 1);
+            c.ram.write32(0x10a58, 0x8000);
+            return a4;
+        });
+        r.put(0x12d64 - SET, (c, o, a4) -> { // Bubba is blown up; $12D5C from 8 particles on
+            c.ram.bubba.vy(c.ram.bubba.vy() - 0x8000);
+            return (short) c.ram.read16(0x175d8) >= 8 ? 0x12d5c : a4;
+        });
+        r.put(0x12f26 - SET, Stage4Natives::wander);
+        r.put(0x12fd8 - SET, Stage4Natives::turnCounters);
+        r.put(0x13522 - SET, Stage4Natives::stixInside);
+        r.put(0x13e9e - SET, (c, o, a4) -> {
+            if (o.zone() != 1) {
+                c.ram.write8(0x10ae8, o.zone());
+            }
+            return a4;
+        });
+        r.put(0x13eb0 - SET, (c, o, a4) -> {
+            c.ram.write8(0x10ae9, o.zone());
+            return a4;
+        });
+        r.put(0x13f00 - SET, (c, o, a4) -> randomFace(c, o, a4, 0x11e, 0x11e, 0x13f40));
+        r.put(0x13f6c - SET, (c, o, a4) -> randomFace(c, o, a4, 0x144, 0x148, 0x13fac));
+        r.put(0x14110 - SET, (c, o, a4) -> floatAt(o, a4, c.ram.read32(LINE) + 0x200000));
+        r.put(0x143fc - SET, (c, o, a4) -> floatAt(o, a4, c.ram.read32(LINE) + 0x200000));
+        r.put(0x14646 - SET, (c, o, a4) -> floatAt(o, a4, 0x23d0000));
+        r.put(0x144ce - SET, Stage4Natives::driftLeft);
+        r.put(0x1459e - SET, Stage4Natives::driftLeft);
+        r.put(0x14496 - SET, (c, o, a4) -> { // can be hit, once
+            o.strength(1);
+            o.timer(0);
+            return a4;
+        });
         r.put(0x2eca, Stage4Natives::leaveWater);
         r.put(0x18b4, Stage4Natives::aboveLine);
         r.put(0x18cc, Stage4Natives::belowLine);
@@ -71,7 +106,7 @@ final class Stage4Natives {
         });
         r.put(0x3e12, Stage4Natives::clearLists63);
         r.put(0x3e32, Stage4Natives::protection);
-        r.put(0x3e6c, Stage4Natives::platform);
+        r.put(0x3e6c, (c, o, a4) -> platform(c, o, a4, SET + 0x3f32));
     }
 
     private static short water(NativeContext c) {
@@ -514,9 +549,10 @@ final class Stage4Natives {
     /**
      * $3E6C: platform oscillating around (x $6C, y $A2) with velocity steps of 0.5, halving the
      * speed when it crosses the centre (+$32 / +$33 = stopped flags); moves itself and Bubba's x,
-     * stores y - Bubba y at $1090E and sets $108C2; a4 = $3F32 when both axes are stopped.
+     * stores y - Bubba y at $1090E and sets $108C2; a4 = {@code stopped} when both axes are stopped.
+     * Shared by the stages ({@link CommonNatives}).
      */
-    static int platform(NativeContext c, Actor o, int a4) {
+    static int platform(NativeContext c, Actor o, int a4, int stopped) {
         if (o.animationLoopHigh() != 0) {
             o.vx(0);
         } else {
@@ -535,7 +571,7 @@ final class Stage4Natives {
         c.ram.write16(0x1090e, o.py() - c.ram.bubba.py());
         c.ram.write8(0x108c2, 0xff);
         if (o.animationLoop() == 0xffff) {
-            return SET + 0x3f32;
+            return stopped;
         }
         return a4;
     }
@@ -579,5 +615,88 @@ final class Stage4Natives {
             return SET + 0x2e2c;
         }
         return d0 >= 0 ? SET + 0x2e96 : SET + 0x2eb0;
+    }
+
+    // ------------------------------------------------------------------ routines named by rare scripts
+
+    /**
+     * $12F26: a small random move of the table $12F74 (dx, dy, mirrored sprite), one of the first
+     * four but not the last one ($12F8D); from the 8th on ($12F8C) always the first.
+     */
+    static int wander(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        int move = c.random();
+        do {
+            move = (move + 1) & 3;
+        } while (move == m.read8(0x12f8d));
+        int count = (byte) (m.read8(0x12f8c) + 1);
+        m.write8(0x12f8c, count);
+        if (count >= 8) {
+            move = 0;
+        }
+        m.write8(0x12f8d, move);
+        int entry = 0x12f74 + 6 * move;
+        o.px(o.px() + m.read16(entry));
+        o.py(o.py() + m.read16(entry + 2));
+        if ((short) m.read16(entry + 4) < 0) {
+            o.spriteBase(0x8000);
+        }
+        return a4;
+    }
+
+    /** $12FD8: the four counters $10AD4 up by one, each back to 0 at its limit ($12FFA). */
+    static int turnCounters(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        m.write32(0x10ad4, m.read32(0x10ad4) + 0x1010101);
+        for (int i = 0; i < 4; i++) {
+            int v = (byte) m.read8(0x10ad4 + i), limit = (byte) m.read8(0x12ffa + i);
+            m.write8(0x10ad4 + i, v < limit ? v : v - limit);
+        }
+        return a4;
+    }
+
+    /** $13522: Stix (out: $1750B bit 1) at most 8 pixels above and in front: animation $13554. */
+    static int stixInside(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        if ((m.read8(0x1750b) & 2) != 0) {
+            int dx = (short) (m.stix.px() + 8 - o.px());
+            int dy = (short) (o.py() - m.stix.py());
+            if (dx >= 0 && dx <= 0x0a && dy >= 0 && dy <= 8) {
+                o.animation(0x13554);
+            }
+        }
+        return a4;
+    }
+
+    /**
+     * $13F00 / $13F6C: another random sprite of the four from {@code first}; on {@code last}, after
+     * the delay +$48, the script goes to {@code next} (its return address in +$36).
+     */
+    private static int randomFace(NativeContext c, Actor o, int a4, int first, int last, int next) {
+        int delay = (short) (o.wordAt(0x48) - 1);
+        o.wordAt(0x48, delay);
+        int sprite;
+        do {
+            sprite = (c.random() & 6) + first;
+        } while (sprite == o.sprite());
+        o.sprite(sprite);
+        if (sprite == last && delay <= 0) {
+            o.animationReturn(a4);
+            return next;
+        }
+        return a4;
+    }
+
+    private static int floatAt(Actor o, int a4, int y) {
+        o.y(y);
+        o.vy(0);
+        return a4;
+    }
+
+    /** $144CE / $1459E: on the line $10A5E (24 pixels below), 4 pixels to the left. */
+    static int driftLeft(NativeContext c, Actor o, int a4) {
+        o.x(o.x() - 0x40000);
+        o.vx(0);
+        return floatAt(o, a4, c.ram.read32(LINE) + 0x180000);
     }
 }

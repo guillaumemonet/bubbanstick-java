@@ -22,6 +22,13 @@ final class Stage1Natives {
         r.put(0x2a78, (c, o, a4) -> markerSprite(o, a4, 0x8f));
         r.put(0x356e, Stage1Natives::random44);
         r.put(0x202a, Stage1Natives::inBlock);
+        r.put(0x12478 - SET, Stage1Natives::randomFace);
+        r.put(0x12686 - SET, Stage1Natives::holdStix);
+        r.put(0x126c0 - SET, Stage1Natives::releaseStix);
+        r.put(0x138fc - SET, Stage1Natives::ySpeedFromVar);
+        r.put(0x1393c - SET, Stage1Natives::chaseBubba);
+        r.put(0x13e96 - SET, Stage4Natives::protection);
+        CommonNatives.register(r, 0);
     }
 
     /**
@@ -120,5 +127,83 @@ final class Stage1Natives {
     static int random44(NativeContext c, Actor o, int a4) {
         o.var(c.random());
         return a4;
+    }
+
+    // ------------------------------------------------------------------ routines named by rare scripts
+
+    /**
+     * $12478: every 2 frames another random sprite of the table $124D6; on sprite $262 (after the
+     * delay +$48) the script goes to $12514, on $266 (after the delay +$4A) to $12524.
+     */
+    static int randomFace(NativeContext c, Actor o, int a4) {
+        int delay1 = (short) (o.wordAt(0x48) - 1);
+        int delay2 = (short) (o.carrierRefLow() - 1);
+        o.wordAt(0x48, delay1);
+        o.carrierRefLow(delay2);
+        o.var2(o.var2() - 1);
+        if ((short) o.var2() > 0) {
+            return a4;
+        }
+        int sprite;
+        do {
+            sprite = c.ram.read16(0x124d6 + (c.random() & 6));
+        } while (sprite == o.sprite());
+        o.sprite(sprite);
+        o.var2(2);
+        if (sprite == 0x262 && delay1 <= 0) {
+            return 0x12514;
+        }
+        return sprite == 0x266 && delay2 <= 0 ? 0x12524 : a4;
+    }
+
+    /** $12686: Stix held still 250 frames at (+$44, +$46) from the object (state 6). */
+    static int holdStix(NativeContext c, Actor o, int a4) {
+        bubba.world.Stix stix = c.ram.stix;
+        stix.phaseState(6);
+        stix.flightTimer(0xfa);
+        stix.x((o.var() + o.px()) << 16);
+        stix.y((o.var2() + o.py()) << 16);
+        stix.vx(0);
+        stix.vy(0);
+        return a4;
+    }
+
+    /** $126C0: Stix, if still held (state 6), goes back to Bubba (state 4). */
+    static int releaseStix(NativeContext c, Actor o, int a4) {
+        bubba.world.Stix stix = c.ram.stix;
+        if (stix.phaseState() == 6) {
+            stix.phaseState(4);
+            stix.flags(stix.flags() & ~2);
+            stix.target(0);
+        }
+        return a4;
+    }
+
+    /** $138FC: y speed = 2 x +$44 pixels. */
+    static int ySpeedFromVar(NativeContext c, Actor o, int a4) {
+        o.vy((o.var() * 2) << 16);
+        return a4;
+    }
+
+    /**
+     * $1393C: the object chases Bubba: speed limits from the distances (tables $139E8 / $139EC)
+     * and his speed, one of 4 scripts by direction. When it reaches him, it catches him: $1112F
+     * and $11138 set, $11130 = the object.
+     */
+    static int chaseBubba(NativeContext c, Actor o, int a4) {
+        bubba.cpu.GameMemory m = c.ram;
+        bubba.world.Bubba b = m.bubba;
+        if (m.read8(0x1112f) == 0 && CommonNatives.meetsBubba(m, o)) {
+            b.timer(0);
+            o.flags(4);
+            m.write8(0x11138, 0xff);
+            m.write8(0x1112f, 0xff);
+            m.write32(0x11130, o.address);
+        }
+        int dx = (short) (b.px() - o.px());
+        CommonNatives.limitX(o, CommonNatives.byDistance(m, 0x139e8, dx) + CommonNatives.speed(b.pvx()));
+        int dy = (short) (b.py() + o.var2() - o.py());
+        CommonNatives.limitY(o, CommonNatives.byDistance(m, 0x139ec, dy) + CommonNatives.speed(b.pvy()));
+        return CommonNatives.quadrant(0x1390c, dx, dy);
     }
 }

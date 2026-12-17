@@ -181,6 +181,11 @@ public final class Ports {
         return MapPorts.frame(c, state);
     }
 
+    /** 0x107B2: a new object of definition {@code index} at the parent's position (null: none free). */
+    public static bubba.world.Actor spawnChild(GameMemory m, bubba.world.Actor parent, int index) {
+        return ObjectLife.spawnChild(m, parent, index);
+    }
+
     /** Runs the Java port of the routine at addr (dev tools: fuzzing against the original). */
     public static void runJava(M68k c, int addr) {
         Port p = PORTS.get(addr);

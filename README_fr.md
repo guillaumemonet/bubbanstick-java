@@ -41,7 +41,8 @@ Le jeu est reconstruit routine par routine à partir du désassemblage de l'exé
 
 **Tout ce que le jeu exécute est en Java** : en jeu comme au démarrage d'un niveau,
 l'interpréteur n'exécute plus aucune instruction de l'original (mesuré par `bubba.dev.Coverage`
-sur 15 000 images de jeu aléatoire et les 5 niveaux). Toutes les routines portées sont vérifiées
+sur 15 000 images de jeu aléatoire et les 5 niveaux), et chaque routine nommée par les scripts des
+5 niveaux a son port Java, y compris celles que le jeu aléatoire n'atteint pas. Toutes les routines portées sont vérifiées
 par rapport à l'original, y compris ses bizarreries, qui font partie du comportement du jeu. Les
 seules différences voulues sont les patchs listés ci-dessous.
 

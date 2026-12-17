@@ -37,6 +37,130 @@ final class Stage2Natives {
         r.put(0x5504, Stage2Natives::restorePosition);
         r.put(0x551c, Stage2Natives::storeXInTable);
         r.put(0x5618, Stage2Natives::random44);
+        r.put(0x12da2 - SET, (c, o, a4) -> {
+            o.facing(c.ram.read8(0x12c64));
+            return a4;
+        });
+        r.put(0x12daa - SET, Stage1Natives::ySpeedFromVar);
+        r.put(0x12dea - SET, Stage2Natives::chaseBubba);
+        r.put(0x133dc - SET, (c, o, a4) -> {
+            if (o.ridden() != 0) {
+                c.ram.write8(0x10a67, o.facing());
+            }
+            return a4;
+        });
+        r.put(0x13522 - SET, (c, o, a4) -> {
+            boolean free = (o.mark69() | o.landed()) == 0;
+            o.mark69(0);
+            return free ? 0x13510 : a4;
+        });
+        r.put(0x139f6 - SET, (c, o, a4) -> {
+            o.sprite((c.ram.read8(CHOICE) + 0x6f) * 2);
+            return a4;
+        });
+        r.put(0x13a10 - SET, (c, o, a4) -> { // the next of 5 choices
+            int v = (byte) (c.ram.read8(CHOICE) + 1);
+            c.ram.write8(CHOICE, v >= 5 ? 0 : v);
+            return a4;
+        });
+        r.put(0x13b36 - SET, (c, o, a4) -> {
+            c.ram.write8(CHOSEN, c.ram.read8(CHOICE));
+            return a4;
+        });
+        r.put(0x13b94 - SET, Stage2Natives::catchBubba);
+        r.put(0x13c1a - SET, Stage2Natives::carryBubbaAway);
+        r.put(0x13c50 - SET, Stage2Natives::carryStep);
+        r.put(0x13d6e - SET, (c, o, a4) -> {
+            o.var(o.px());
+            o.var2(o.py() - 0x18);
+            return a4;
+        });
+        r.put(0x13db2 - SET, Stage2Natives::flyToTarget);
+        r.put(0x13e42 - SET, (c, o, a4) -> {
+            c.ram.write8(0x12c52, c.ram.read8(0x12c52) + 1);
+            return a4;
+        });
+        r.put(0x140b2 - SET, (c, o, a4) -> {
+            o.varByte(-o.varByte());
+            return a4;
+        });
+        r.put(0x141d2 - SET, (c, o, a4) -> { // the object +$44 disappears
+            Actor other = c.ram.actor(o.varLong());
+            other.sprite(0xffff);
+            other.animation(VANISH);
+            return a4;
+        });
+        r.put(0x14298 - SET, Stage2Natives::drawDoor);
+        r.put(0x144c8 - SET, (c, o, a4) -> {
+            c.ram.write32(0x1112a, o.address);
+            c.ram.write8(0x1112e, o.varByte());
+            return a4;
+        });
+        r.put(0x14522 - SET, Stage2Natives::anotherDelay);
+        r.put(0x14a3c - SET, (c, o, a4) -> {
+            o.varLong(o.vy());
+            return a4;
+        });
+        r.put(0x14a44 - SET, Stage2Natives::bounce);
+        r.put(0x14aae - SET, (c, o, a4) -> o.varLong());
+        r.put(0x14ab4 - SET, (c, o, a4) -> touchedWhileCaught(c, o, a4, 0x14ad8));
+        r.put(0x14ef2 - SET, (c, o, a4) -> touchedWhileCaught(c, o, a4, 0x14f9c));
+        r.put(0x153cc - SET, (c, o, a4) -> touchedWhileCaught(c, o, a4, 0x153f0));
+        r.put(0x15700 - SET, (c, o, a4) -> touchedWhileCaught(c, o, a4, 0x15724));
+        r.put(0x14b8a - SET, Stage2Natives::createOnce);
+        r.put(0x14e52 - SET, Stage2Natives::removeType7E);
+        r.put(0x14e80 - SET, (c, o, a4) -> {
+            o.vx(-o.animationReturn());
+            return a4;
+        });
+        r.put(0x14e98 - SET, (c, o, a4) -> {
+            o.animationReturn(o.vx());
+            o.varLong(o.vy());
+            return a4;
+        });
+        r.put(0x14ea6 - SET, (c, o, a4) -> { // bounces at half the speed kept in +$44
+            if (o.floorHit() != 0) {
+                o.vy(-((o.varLong() >> 1) & 0xffff0000));
+            }
+            return a4;
+        });
+        r.put(0x14ebc - SET, Stage2Natives::stixAbove);
+        r.put(0x14ffc - SET, (c, o, a4) -> { // Bubba's speed, his carrier's included
+            o.var(c.ram.bubba.pvx() + (c.ram.bubba.carryX() >>> 16));
+            return a4;
+        });
+        r.put(0x1500a - SET, (c, o, a4) -> { // +$44 set one time out of 3
+            int n = (byte) c.ram.read8(0x12c50) - 1;
+            o.varByte(n <= 0 ? 0xff : 0);
+            c.ram.write8(0x12c50, n <= 0 ? 3 : n);
+            return a4;
+        });
+        r.put(0x1529e - SET, (c, o, a4) -> {
+            o.varLong(o.vx());
+            o.animationReturn(o.vy());
+            return a4;
+        });
+        r.put(0x152ac - SET, (c, o, a4) -> { // bounces at the speeds kept by $1529E
+            if (o.wallHit() != 0) {
+                o.vx(-o.varLong());
+            }
+            if (o.floorHit() != 0) {
+                o.vy(-o.animationReturn());
+            }
+            return a4;
+        });
+        r.put(0x152ce - SET, Stage2Natives::aimAtBubba);
+        r.put(0x1538c - SET, (c, o, a4) -> {
+            o.vx(((short) o.pvx() >> 1) << 16);
+            return a4;
+        });
+        r.put(0x15452 - SET, (c, o, a4) -> {
+            o.px(o.var());
+            o.py(o.var2());
+            return a4;
+        });
+        r.put(0x15e9c - SET, Stage2Natives::pushes);
+        CommonNatives.register(r, 0x20aa);
     }
 
     // ------------------------------------------------------------------ type 16: walker
@@ -301,6 +425,244 @@ final class Stage2Natives {
     /** $5618 (types 31, 127-129, 135, 143, 144, 160, 190): +$44 = random word. */
     static int random44(NativeContext c, Actor o, int a4) {
         o.var(c.random());
+        return a4;
+    }
+
+    // ------------------------------------------------------------------ routines named by rare scripts
+
+    /** Byte 0-4 that turns, and the one kept when chosen. */
+    private static final int CHOICE = 0x12c55, CHOSEN = 0x12c57;
+    /** Bubba caught (byte), by this object (long), carried to (x, y) (words). */
+    private static final int CAUGHT = 0x1112f, CATCHER = 0x11130, CARRY_X = 0x11134, CARRY_Y = 0x11136;
+    /** Animation script of an object that disappears. */
+    private static final int VANISH = 0x14e8c;
+
+    /**
+     * $12DEA: the object chases Bubba: y speed limits from the distance (table $12E78) and his
+     * speed, one of 4 scripts by direction. When it reaches him: object $BA created once ($12C54).
+     */
+    static int chaseBubba(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        bubba.world.Bubba b = m.bubba;
+        if (m.read8(CAUGHT) == 0 && m.read8(0x12c54) == 0) {
+            if (m.read16(0xbda4) == 0x34) { // Bubba is dying
+                o.landed(0);
+            } else if (CommonNatives.meetsBubba(m, o)) {
+                b.timer(5);
+                if (c.spawn(o, 0xba) != null) {
+                    m.write8(0x12c54, 0xff);
+                }
+            }
+        }
+        int dx = (short) (b.px() - o.px());
+        int dy = (short) (b.py() + o.var2() - o.py());
+        CommonNatives.limitY(o, CommonNatives.byDistance(m, 0x12e78, dy) + CommonNatives.speed(b.pvy()));
+        return CommonNatives.quadrant(0x12dba, dx, dy);
+    }
+
+    /** $13B94: Bubba caught by the object, to be carried to the place chosen (table $13BAC). */
+    static int catchBubba(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        m.write8(CAUGHT, 0xff);
+        m.write32(CATCHER, o.address);
+        m.write32(CARRY_X, m.read32(0x13bac + 4 * m.read8(CHOSEN)));
+        m.write8(0x11138, 0);
+        return a4;
+    }
+
+    /** $13C1A: Bubba caught, to be carried to the next x of the table $13C46 (5 places), y $190. */
+    static int carryBubbaAway(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        m.write8(0x12c65, 0xff);
+        m.write8(CAUGHT, 0xff);
+        m.write32(CATCHER, o.address);
+        int place = m.read8(0x12c4e);
+        if (place != 8) {
+            m.write8(0x12c4e, place + 2);
+        }
+        m.write16(CARRY_X, m.read16(0x13c46 + place));
+        m.write16(CARRY_Y, 0x190);
+        m.write8(0x11138, 0xff);
+        return a4;
+    }
+
+    /** $13C50: Bubba and the object move to the target, 32 pixels a frame at most; there: $13BFE. */
+    static int carryStep(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        int dx = (short) (m.read16(CARRY_X) - m.bubba.px());
+        int dy = (short) (m.read16(CARRY_Y) - m.bubba.py());
+        if (dx == 0 && dy == 0) {
+            m.write8(CAUGHT, 0);
+            m.camera.vx(0);
+            a4 = 0x13bfe;
+        }
+        int vx = Math.max(-32, Math.min(32, dx)) << 16, vy = Math.max(-32, Math.min(32, dy)) << 16;
+        o.vx(vx);
+        m.bubba.vx(vx);
+        o.vy(vy);
+        m.bubba.vy(vy);
+        return a4;
+    }
+
+    /** $13DB2: to the point (+$44, +$46): speed limits (x: 8, y: table $13E10), script by direction. */
+    static int flyToTarget(NativeContext c, Actor o, int a4) {
+        int dx = (short) (o.var() - o.px()), dy = (short) (o.var2() - o.py());
+        CommonNatives.limitX(o, 8);
+        CommonNatives.limitY(o, CommonNatives.byDistance(c.ram, 0x13e10, dy));
+        return CommonNatives.quadrant(0x13d82, dx, dy);
+    }
+
+    /** $14298: door n (+$44, from 1): its flag cleared, its 2 x 5 blocks (table $142DC) put on the map. */
+    static int drawDoor(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        int door = (short) (o.var() - 1);
+        m.write8(0x12c4a + door, 0);
+        int offset = (door << 2) & 0xffff;
+        int cell = m.read32(MAP_PTR) + ((offset + 0x5f30) & 0xffff);
+        int block = 0x142dc + (short) (offset * 5);
+        for (int row = 0; row < 5; row++) {
+            for (int i = 0; i < 2; i++) {
+                m.write16(cell, m.read16(0x10b20 + (short) (m.read16(block) * 2)));
+                block += 2;
+                cell += 2;
+            }
+            cell += 0x118;
+        }
+        return a4;
+    }
+
+    /** $14522: +$44 = a random value of the table $14512, not the last one (its index in +$46). */
+    static int anotherDelay(NativeContext c, Actor o, int a4) {
+        int r = c.random() & 0xffff;
+        int index;
+        do {
+            index = r & 0x0e;
+            r = ((r >>> 5) | (r << 11)) & 0xffff;
+            r ^= 0xff;
+        } while (index == o.var2());
+        o.var2(index);
+        o.var(c.ram.read16(0x14512 + index));
+        return a4;
+    }
+
+    /**
+     * $14A44: on a wall, the script of the other direction; on the ground, a bounce at 3/4 of the
+     * speed +$44 (at least 3 pixels up), the script kept in +$44 and $14AA4 run. Bubba's +$71 set:
+     * the script is kept in +$50 and $14A96 runs.
+     */
+    static int bounce(NativeContext c, Actor o, int a4) {
+        int wall = (byte) o.wallHit();
+        if (wall != 0) {
+            a4 = wall < 0 ? 0x149b2 : 0x14a06;
+        }
+        if (o.floorHit() != 0) {
+            int v = -o.varLong();
+            v = (v - (v >> 2)) & 0xffff0000;
+            o.vy(v > 0xfffd0000 && v < 0 ? 0xfffd0000 : v);
+            o.varLong(a4);
+            a4 = 0x14aa4;
+        }
+        if (c.ram.bubba.mark71() != 0) {
+            o.behaviourReturn(a4);
+            a4 = 0x14a96;
+        }
+        return a4;
+    }
+
+    /** $14AB4...: touched (+$66, fading) while Bubba is caught: +$44 = his target, to {@code script}. */
+    private static int touchedWhileCaught(NativeContext c, Actor o, int a4, int script) {
+        GameMemory m = c.ram;
+        if (o.touched() == 0) {
+            return a4;
+        }
+        o.touched(o.touched() >> 2);
+        if ((byte) m.read8(CAUGHT) >= 0 || m.read8(0x12c56) != 0) {
+            return a4;
+        }
+        o.varLong(m.read32(CARRY_X));
+        return script;
+    }
+
+    /** $14B8A: the object +$48 created once (flags $12C58) at (+$44, +$46), with an object $9E on it. */
+    static int createOnce(NativeContext c, Actor o, int a4) {
+        o.landed(0);
+        int type = o.wordAt(0x48);
+        int flag = 0x12c58 + (short) (type - 0xa2);
+        if (c.ram.read8(flag) != 0) {
+            return a4;
+        }
+        Actor child = c.spawn(o, type);
+        if (child != null) {
+            c.ram.write8(flag, 0xff);
+            o.landed(0xff);
+            child.px(o.var());
+            child.py(o.var2());
+            c.spawn(child, 0x9e);
+        }
+        return a4;
+    }
+
+    /**
+     * $14E52: the first object of type $7E in the list ($10AAC) disappears, $12C53 set. (An
+     * empty list, where the original writes to a leftover address, does nothing.)
+     */
+    static int removeType7E(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        int list = m.read32(0x10aac);
+        int n = m.read16(list);
+        for (int i = 0; i < n; i++) {
+            Actor other = m.actor(m.read32(list + 2 + 4 * i));
+            if (other.type() == 0x7e) {
+                other.sprite(0xffff);
+                other.record(0);
+                m.write8(0x12c53, 0xff);
+                other.animation(VANISH);
+                break;
+            }
+        }
+        return a4;
+    }
+
+    /** $14EBC: +$44 = Stix (out: $1750B bit 1) is in the object's box, 8 pixels around its x. */
+    static int stixAbove(NativeContext c, Actor o, int a4) {
+        GameMemory m = c.ram;
+        o.varByte(0);
+        if ((m.read8(0x1750b) & 2) == 0) {
+            return a4;
+        }
+        int dx = (short) (o.px() - 8) - (short) m.stix.px();
+        if (dx > 0 || (short) (dx + 0x0f) < 0) {
+            return a4;
+        }
+        int top = (short) (o.py() + o.boxY() - m.stix.py());
+        if (top < 0) {
+            o.varByte((short) (top - o.boxHeight()) < 0 ? 0xff : 0);
+        }
+        return a4;
+    }
+
+    /** $152CE: speed towards a point 36 pixels beside Bubba, 12 frames away, 16 pixels at most. */
+    static int aimAtBubba(NativeContext c, Actor o, int a4) {
+        int side = (short) o.dx() < 0 ? 0x240000 : -0x240000;
+        o.vx(aim(c.ram.bubba.x() + side - o.x()));
+        o.vy(aim(c.ram.bubba.y() - 0x240000 - o.y()));
+        return a4;
+    }
+
+    private static int aim(int distance) {
+        int v = ((short) (distance >> 12) / 12) << 12;
+        return Math.max(-0xfffff, Math.min(0xfffff, v));
+    }
+
+    /** $15E9C: four pushes ($10ADA: x positions, 0 = none) towards them, then cleared. */
+    static int pushes(NativeContext c, Actor o, int a4) {
+        for (int i = 0; i < 4; i++) {
+            int x = c.ram.read16(0x10ada + 2 * i);
+            if (x != 0) {
+                o.vx(o.vx() + ((short) x > (short) o.px() ? 0x528 : -0x528));
+            }
+            c.ram.write16(0x10ada + 2 * i, 0);
+        }
         return a4;
     }
 }

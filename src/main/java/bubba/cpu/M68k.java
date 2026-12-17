@@ -42,6 +42,9 @@ public final class M68k {
         hooks.put(address, h);
     }
 
+    /** Hooks ignored by {@link #callNested} and {@link #runUntil} (the original code runs instead); null = none. */
+    public java.util.function.IntPredicate ignoredHooks;
+
     private static final int NESTED_SENTINEL = 0x00ffffe0;
 
     /**
@@ -60,7 +63,7 @@ public final class M68k {
         int steps = 0;
         boolean first = true;
         while (pc != NESTED_SENTINEL) {
-            Hook h = first && bypassEntryHook ? null : hooks.get(pc);
+            Hook h = first && bypassEntryHook || ignoredHooks != null && ignoredHooks.test(pc) ? null : hooks.get(pc);
             first = false;
             if (h != null) {
                 h.run(this);
@@ -159,7 +162,7 @@ public final class M68k {
         pc = start;
         int steps = 0;
         while (true) {
-            Hook h = hooks.get(pc);
+            Hook h = ignoredHooks != null && ignoredHooks.test(pc) ? null : hooks.get(pc);
             if (h != null) {
                 h.run(this);
                 pc = pop32();

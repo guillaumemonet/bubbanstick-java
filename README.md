@@ -42,8 +42,16 @@ The game is rebuilt routine by routine from the disassembly of the original exec
 **Everything the game executes is in Java**: in game as well as at stage startup,
 the interpreter no longer executes a single instruction of the original (measured by `bubba.dev.Coverage`
 over 15,000 frames of random play and the 5 stages). All ported routines are verified
-with no difference from the original, including its quirks, which are part of the game's
-behavior.
+against the original, including its quirks, which are part of the game's behavior. The only
+intended differences are the patches listed below.
+
+### Patches to the original game
+
+The remake deliberately fixes these bugs of the original:
+
+| Where | Original game | This remake |
+|---|---|---|
+| Thrown Stix killing an enemy that has no "hurt" animation (routine `$C1D6`, called by `$BEA8`) | Stix's address is lost (register `a0` overwritten by `$DC90`): the impact effect is created at a meaningless position and is not seen where Stix hit | the impact effect is shown where Stix hit |
 
 **Still to do**:
 - the game's internal state (68000 registers) is still represented as such: the

@@ -33,12 +33,23 @@ public final class PortFuzz {
         }
         GameMemory m = emu.ram;
         M68k c = emu.cpu;
-        // the original calls the ports of its subroutines: -Dfuzz.original=hex,hex runs these on the 68000 too
-        for (String s : System.getProperty("fuzz.original", "").split(",")) {
+        // the original calls the ports of its subroutines: -Dfuzz.original=hex,hex runs these on the
+        // 68000 too; "all" = everything but the sound, the BOB display and the ports of -Dfuzz.keep
+        String original = System.getProperty("fuzz.original", "");
+        java.util.Set<Integer> pure = new java.util.HashSet<>();
+        for (String s : original.equals("all") ? new String[0] : original.split(",")) {
             if (!s.isEmpty()) {
-                c.hook(Integer.parseInt(s, 16), null);
+                pure.add(Integer.parseInt(s, 16));
             }
         }
+        java.util.Set<Integer> kept = new java.util.HashSet<>(java.util.List.of(0x7bc8, 0x7bca, 0x8470));
+        for (String s : System.getProperty("fuzz.keep", "").split(",")) {
+            if (!s.isEmpty()) {
+                kept.add(Integer.parseInt(s, 16));
+            }
+        }
+        java.util.function.IntPredicate ignored = original.equals("all") ? pc -> !kept.contains(pc) : pure::contains;
+        int idle = 0; // trials where the original changed nothing: they prove little
         byte[] base = m.snapshot();
         int[] regs = c.saveRegisters();
         Random rnd = new Random(routine);
@@ -103,12 +114,21 @@ public final class PortFuzz {
                 c.trace = null;
             }
             try {
+                c.ignoredHooks = ignored;
                 c.callNested(routine, 200_000, true);
             } catch (IllegalStateException e) {
+                if (skipped < 2 && Boolean.getBoolean("fuzz.why")) {
+                    System.out.println("skipped: " + e.getMessage());
+                }
                 skipped++; // the random state loops the original too (carrier cycle)
                 continue;
+            } finally {
+                c.ignoredHooks = null;
             }
             byte[] orig = m.snapshot();
+            if (java.util.Arrays.equals(before, 0, GameMemory.STACK_TOP - 0x1000, orig, 0, GameMemory.STACK_TOP - 0x1000)) {
+                idle++;
+            }
             int[] origRegs = c.saveRegisters();
             m.restore(before);
             c.restoreRegisters(setRegs);
@@ -141,7 +161,7 @@ public final class PortFuzz {
                 }
             }
         }
-        System.out.printf("$%X: %d trials, %d skipped, %d different%n", routine, trials, skipped, bad);
+        System.out.printf("$%X: %d trials, %d skipped, %d different, %d idle%n", routine, trials, skipped, bad, idle);
     }
 
     /** Stage 5 boss: the parts $10AEA-$10AFE on random objects, their fields random. */

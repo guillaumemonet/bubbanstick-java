@@ -42,8 +42,16 @@ Le jeu est reconstruit routine par routine à partir du désassemblage de l'exé
 **Tout ce que le jeu exécute est en Java** : en jeu comme au démarrage d'un niveau,
 l'interpréteur n'exécute plus aucune instruction de l'original (mesuré par `bubba.dev.Coverage`
 sur 15 000 images de jeu aléatoire et les 5 niveaux). Toutes les routines portées sont vérifiées
-sans aucune différence avec l'original, y compris ses bizarreries, qui font partie du comportement
-du jeu.
+par rapport à l'original, y compris ses bizarreries, qui font partie du comportement du jeu. Les
+seules différences voulues sont les patchs listés ci-dessous.
+
+### Patchs du jeu original
+
+Le remake corrige volontairement ces bugs de l'original :
+
+| Où | Jeu original | Ce remake |
+|---|---|---|
+| Stix lancé qui tue un ennemi sans animation de blessure (routine `$C1D6`, appelée par `$BEA8`) | l'adresse de Stix est perdue (registre `a0` écrasé par `$DC90`) : l'effet d'impact est créé à une position absurde et ne se voit pas là où Stix a frappé | l'effet d'impact s'affiche là où Stix a frappé |
 
 **Reste à faire** :
 - les états internes du jeu (registres du 68000) sont encore représentés comme tels : le code
@@ -122,6 +130,7 @@ src/main/java/bubba/
   level/    carte, blocs, parallaxe, placement des objets
   entity/   sprites, machines virtuelles d'animation et de comportement
   emu/      exécution de la boucle de jeu originale, barre d'état, sons
+  world/    Bubba, Stix, les objets du niveau et la caméra en objets Java
   game/     routines originales portées en Java (Ports = registre des portages)
   cpu/      interpréteur 68000 et mémoire (oracle de vérification)
   dev/      outils de développement : captures, couverture, fuzzing des portages

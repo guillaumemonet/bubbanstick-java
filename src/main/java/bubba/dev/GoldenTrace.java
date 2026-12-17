@@ -18,7 +18,8 @@ import java.util.zip.CRC32;
  * random joysticks and records a CRC of the whole game memory (the stack excepted) after every
  * frame. {@code record} writes the trace; {@code check} replays and reports the first frame whose
  * memory differs from the recorded trace; with -Dbubba.leaks=true it also lists the code that
- * reaches Bubba, Stix or an object through the memory instead of their {@link bubba.world.Actor}. Run with -Dbubba.invincible=true to go far.
+ * reaches Bubba, Stix or an object through the memory instead of their {@link bubba.world.Actor}. With
+ * -Dbubba.verifyFrames=true every frame is compared with the original code alone. Run with -Dbubba.invincible=true to go far.
  * Usage: GoldenTrace <assets> record|check <file> [frames per stage] [seeds]
  */
 public final class GoldenTrace {
@@ -83,6 +84,11 @@ public final class GoldenTrace {
         }
         System.out.printf("%d frames in %.1f s%n", lines.size(), (System.nanoTime() - t0) / 1e9);
         GameMemory.leaks().forEach((site, n) -> System.out.println("actor reached through the memory: " + site + " x" + n));
+        if (GameEmulator.FRAMES_COMPARED[0] > 0) { // -Dbubba.verifyFrames
+            System.out.printf("%d frames compared with the 68000 (%d not finished), %d bytes differ%n",
+                    GameEmulator.FRAMES_COMPARED[0], GameEmulator.FRAMES_COMPARED[1], GameEmulator.FRAME_DIFFERENCES.size());
+            GameEmulator.FRAME_DIFFERENCES.forEach((a, d) -> System.out.printf("  $%05X: %d frames, stage %d: 68000 %02X java %02X%n", a, d[0], d[1], d[2], d[3]));
+        }
         if (record) {
             Files.write(file, lines);
             return;

@@ -11,7 +11,8 @@ import java.util.Map;
 
 /**
  * 0xBEA8: Stix once thrown (or planted, or coming back), state +$9C. Exact port, with the
- * oddities of the original kept (they are part of the behaviour):
+ * oddities of the original kept (they are part of the behaviour), but for one PATCH, in
+ * {@link #hit}:
  * <ul>
  *   <li>state 0 (0xC020): flying, +$34 frames left, then state 2;</li>
  *   <li>state 2 (0xC2EC): slowing down along the axis +$44 points to, then state 4;</li>
@@ -527,7 +528,16 @@ final class StixPort {
         return (short) s.d1 < e;
     }
 
-    /** 0xC1D6: Stix hits an enemy. */
+    /**
+     * 0xC1D6: Stix hits an enemy.
+     * <p>
+     * PATCH of the original game (listed in the README): when the enemy dies and its type has no
+     * "hurt" script, the original calls 0xDC90, which overwrites a0 (Stix) with the address of the
+     * list $17782, and goes on with it: the impact effect $18 is created at a meaningless position,
+     * and another enemy hit in the same frame is handled with that list in place of Stix. Here
+     * Stix stays Stix: the effect is shown where it hit. PortFuzz on $BEA8 with
+     * -Dfuzz.original=all reports this difference; -Dfuzz.keep=dc90 leaves it out.
+     */
     private static void hit(St s, Actor o) {
         GameMemory m = s.m;
         m.write8(0xbdd6, 0xff);

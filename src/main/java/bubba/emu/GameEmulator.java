@@ -341,6 +341,8 @@ public final class GameEmulator {
             go = bubba.game.MainLoop.paused(cpu); // the pause loop (0x3B9C) until a key
         } else if (bubba.game.Ports.VERIFY) {
             go = verifiedFrame();
+        } else if (VERIFY_FRAMES) {
+            go = comparedFrame();
         } else {
             go = bubba.game.MainLoop.frame(cpu); // the main loop in Java
         }
@@ -377,6 +379,47 @@ public final class GameEmulator {
     }
 
     private boolean mainLoopReported;
+
+    /** Every frame is also run by the original code alone, without any port (sound and display excepted). */
+    private static final boolean VERIFY_FRAMES = Boolean.getBoolean("bubba.verifyFrames");
+    /** -Dbubba.verifyFrames: differing bytes: address -> {frames, stage, 68000 value, Java value}, the last three for the last frame. */
+    public static final java.util.Map<Integer, int[]> FRAME_DIFFERENCES = new java.util.TreeMap<>();
+    /** -Dbubba.verifyFrames: frames compared, frames the 68000 could not finish. */
+    public static final int[] FRAMES_COMPARED = new int[2];
+
+    private boolean comparedFrame() {
+        byte[] before = ram.snapshot();
+        int[] regs = cpu.saveRegisters();
+        byte[] orig = null;
+        cpu.ignoredHooks = pc -> pc != 0x7bc8 && pc != 0x7bca && pc != 0x8470;
+        try {
+            cpu.runUntil(MAIN_LOOP, new int[]{MAIN_LOOP, LEVEL_EXIT}, MAX_STEPS);
+            orig = ram.snapshot();
+        } catch (IllegalStateException e) {
+            if (FRAMES_COMPARED[1]++ == 0) {
+                System.err.println("frame not finished by the 68000: " + e.getMessage());
+            }
+        } finally {
+            cpu.ignoredHooks = null;
+        }
+        ram.restore(before);
+        cpu.restoreRegisters(regs);
+        boolean go = bubba.game.MainLoop.frame(cpu);
+        if (orig != null) {
+            FRAMES_COMPARED[0]++;
+            byte[] mine = ram.snapshot();
+            for (int a = 0; a < GameMemory.STACK_TOP - 0x1000; a++) {
+                if (orig[a] != mine[a]) {
+                    int[] d = FRAME_DIFFERENCES.computeIfAbsent(a, k -> new int[4]);
+                    d[0]++;
+                    d[1] = ram.read16(0x7ef8) + 1;
+                    d[2] = orig[a] & 0xff;
+                    d[3] = mine[a] & 0xff;
+                }
+            }
+        }
+        return go;
+    }
 
     /** -Dbubba.verifyPorts: the original main loop and the Java one from the same state. */
     private boolean verifiedFrame() {

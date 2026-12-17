@@ -415,8 +415,9 @@ final class HeroPhysics {
         bubba.fireHeld(0);
         bubba.noThrow(0xff);
         bubba.walking(0);
-        m.heroWork.longAt(0, 0);
-        m.heroWork.wordAt(4, m.heroState.state());
+        m.heroWork.balance(0);
+        m.heroWork.wobble(0);
+        m.heroWork.edgeFrom(m.heroState.state());
         boolean sound = true;
         int sub = 0;
         if (bubba.holdsStix() != 0 && (short) (bubba.pvy() - 1) <= 0) {
@@ -427,8 +428,8 @@ final class HeroPhysics {
         }
         if (sound) {
             sub = 0x18;
-            m.heroWork.wordAt(0, 0xfc18);
-            m.heroWork.byteAt(2, 0xff);
+            m.heroWork.balance(0xfc18);
+            m.heroWork.wobbling(0xff);
             HeroHandlers.sound(m, 0, 0, m.bubba);
         }
         bubba.subState(sub);

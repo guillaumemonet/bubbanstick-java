@@ -189,15 +189,15 @@ final class HeroContacts {
             clearVy = false;
         } else if (d6 >= 0) {
             h.subState(m.read16(0xd9a4 + d6));
-            m.heroWork.wordAt(0, m.read16(0xd9b4 + d6));
+            m.heroWork.timer(m.read16(0xd9b4 + d6));
             h.timer(0x23);
             d6 = 0x12;
             clearX = false;
         } else {
-            m.heroWork.wordAt(0x12, h.pvx());
+            m.heroWork.hurtSide(h.pvx());
             int b = (byte) m.contacts.guardActive();
             if (b >= 0) {
-                m.heroWork.byteAt(0x12, b - 2);
+                m.heroWork.hurtSideHigh(b - 2);
             }
             d6 = 0x32;
         }
@@ -214,7 +214,7 @@ final class HeroContacts {
                 h.subState(0);
             }
         }
-        m.heroWork.wordAt(0x10, m.heroState.state());
+        m.heroWork.hurtFrom(m.heroState.state());
         m.heroState.state(d6);
         int t = (m.read16(0xa04c + d6) + h.subState()) & 0xffff;
         h.frame(m.read16(0xa04c + 0x38 + (short) t));

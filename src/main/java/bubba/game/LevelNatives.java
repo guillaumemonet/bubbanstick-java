@@ -108,7 +108,7 @@ final class LevelNatives {
         });
         r.action(0x131a2, (m, o) -> {
             m.script.switched(0xff);
-            m.write8(0x12c65, 0);
+            m.stage2.carriedAway(0);
         });
         r.action(0x13578, LevelNatives::nextFromTable);
     }
@@ -132,8 +132,8 @@ final class LevelNatives {
      * and x speed +$28 (words), y speed -8, +$A0 = (type - 3) * 8 + $48.
      */
     private static void nextFromTable(GameMemory g, Actor obj) {
-        int index = g.read8(0x12c4f);
-        g.write8(0x12c4f, index + 1);
+        int index = g.stage2.thrown();
+        g.stage2.thrown(index + 1);
         int k = (short) ((byte) index << 2);
         int type = (short) g.read16(0x135a6 + k); // movem.w $135A6(pc, d0.w) (shown $135A4)
         int speed = (short) g.read16(0x135a8 + k);
@@ -154,7 +154,7 @@ final class LevelNatives {
         });
         r.action(0x13842, (m, o) -> o.flags(o.flags() ^ 4));
         r.action(0x13b66, (m, o) -> {
-            m.write8(0x12ea0, 0);
+            m.stage3.pullKind(0);
             grabHero(m, o);
             bubbaOn(m, o);
         });
@@ -186,13 +186,10 @@ final class LevelNatives {
         r.action(0x1574c, (m, o) -> o.varByte(allSwitchesSet(m) ? 0xff : 0));
     }
 
-    /** Stage 3: the switches (bytes). */
-    private static final int SWITCHES = 0x12e96;
-
     private static boolean allSwitchesSet(GameMemory g) {
         int and = 0xff;
         for (int i = 0; i < 7 && and != 0; i++) {
-            and &= g.read8(SWITCHES + i);
+            and &= g.stage3.switchAt(1 + i);
         }
         return and != 0;
     }
@@ -211,7 +208,7 @@ final class LevelNatives {
         if (arrived(dx, dy)) {
             g.camera.vx(0);
             g.status.teleportHeld(0);
-            int mode = g.read8(0x12ea0);
+            int mode = g.stage3.pullKind();
             if (mode == 0) {
                 next = 0x1252e;
                 g.status.dead(0);
@@ -239,12 +236,12 @@ final class LevelNatives {
 
     /** $13F3E: the byte +$44 into the switch table $12E95 at +$46; +$45 = changed. */
     private static void storeSwitch(GameMemory g, Actor obj) {
-        int slot = 0x12e95 + (short) obj.var2();
+        int number = (short) obj.var2();
         int value = obj.varByte();
-        boolean same = value == g.read8(slot);
+        boolean same = value == g.stage3.switchAt(number);
         obj.var1Byte(same ? 0 : 0xff);
         if (!same) {
-            g.write8(slot, value);
+            g.stage3.switchAt(number, value);
         }
     }
 
@@ -309,7 +306,7 @@ final class LevelNatives {
         int entry = FLOORS + 2 * floor;
         g.script.count(g.read16(entry));
         g.script.step(g.read16(entry + 0xc));
-        g.write8(0x12ea2, 0xff);
+        g.stage3.liftCalled(0xff);
     }
 
     /** $14AD6: the floor of $14ABE nearest to y (the first of the nearest), or -1. */
@@ -333,10 +330,10 @@ final class LevelNatives {
         GameMemory g = c.ram;
         int nearest = nearestFloor(g, obj.py());
         Actor lift = g.actor(g.script.object(0));
-        if (nearest >= 0 && g.read16(FLOORS + 2 * nearest) == lift.py() && g.read8(0x12ea3) != 0) {
+        if (nearest >= 0 && g.read16(FLOORS + 2 * nearest) == lift.py() && g.stage3.liftReady() != 0) {
             return 0x14d0a;
         }
-        g.write8(0x12ea2, 1);
+        g.stage3.liftCalled(1);
         g.script.step(obj.px());
         g.script.count(obj.py());
         return next;
@@ -387,13 +384,13 @@ final class LevelNatives {
 
     private static void stage5(LevelRoutines r) {
         Stage5Boss.register(r);
-        r.particle(0x1249a, (m, p) -> setGate(m, p, 0x12d50, true));
-        r.particle(0x124aa, (m, p) -> setGate(m, p, 0x12d50, false));
-        r.particle(0x124f0, (m, p) -> setGate(m, p, 0x12d51, true));
-        r.particle(0x12500, (m, p) -> setGate(m, p, 0x12d51, false));
+        r.particle(0x1249a, (m, p) -> setGate(p, m.stage5.gate1(), true));
+        r.particle(0x124aa, (m, p) -> setGate(p, m.stage5.gate1(), false));
+        r.particle(0x124f0, (m, p) -> setGate(p, m.stage5.gate2(), true));
+        r.particle(0x12500, (m, p) -> setGate(p, m.stage5.gate2(), false));
         r.particle(0x12610, (m, p) -> { // the particle's position kept at $12D5E
-            m.write16(0x12d5e, p.px());
-            m.write16(0x12d60, p.py());
+            m.stage5.sparkX(p.px());
+            m.stage5.sparkY(p.py());
             p.callback(0);
         });
         r.action(0x13300, LevelNatives::pushBlock);
@@ -480,8 +477,8 @@ final class LevelNatives {
      * $1249A / $124AA / $124F0 / $12500: a gate (particle p) opens or closes with the flag byte
      * (negative = go: speed 7 when opening, else 0, and the motion $16DB4, no callback).
      */
-    private static void setGate(GameMemory g, Particle p, int flag, boolean opening) {
-        if ((byte) g.read8(flag) < 0) {
+    private static void setGate(Particle p, int flag, boolean opening) {
+        if ((byte) flag < 0) {
             p.motionTimer(opening ? 7 : 0);
             p.motion(0x16db4);
             p.callback(0);
@@ -516,12 +513,12 @@ final class LevelNatives {
         obj.mapHits(0);
         int image = obj.sprite();
         int other = image == 0x1a6 ? 0x1a4 : 0x1a6;
-        boolean stopY = g.read8(0x12d56) != 0;
+        boolean stopY = g.stage5.blockStopped() != 0;
         if (!stopY) {
             stopY = blocked(g, obj, probe(g, obj.px() - obj.pvx(), obj.py()));
         }
         if (stopY) {
-            g.write8(0x12d56, 0);
+            g.stage5.blockStopped(0);
             obj.py(obj.py() - obj.pvy());
             obj.pvy(0);
             int t = image;

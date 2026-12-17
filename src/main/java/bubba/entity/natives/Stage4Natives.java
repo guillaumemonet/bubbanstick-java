@@ -215,9 +215,8 @@ final class Stage4Natives {
 
     /** $1F2C: shared counter $125F6 = (+1) & 3; when it reaches 2: +$50 = a4, a4 = $1F46. */
     static int everyFourth(NativeContext c, Actor o, int a4) {
-        int a = 0x125f6;
-        int v = (c.ram.read8(a) + 1) & 3;
-        c.ram.write8(a, v);
+        int v = (c.ram.stage4.fourth() + 1) & 3;
+        c.ram.stage4.fourth(v);
         if (v != 2) {
             return a4;
         }
@@ -619,13 +618,13 @@ final class Stage4Natives {
         int move = c.random();
         do {
             move = (move + 1) & 3;
-        } while (move == m.read8(0x12f8d));
-        int count = (byte) (m.read8(0x12f8c) + 1);
-        m.write8(0x12f8c, count);
+        } while (move == m.wander.last());
+        int count = (byte) (m.wander.count() + 1);
+        m.wander.count(count);
         if (count >= 8) {
             move = 0;
         }
-        m.write8(0x12f8d, move);
+        m.wander.last(move);
         int entry = 0x12f74 + 6 * move;
         o.px(o.px() + m.read16(entry));
         o.py(o.py() + m.read16(entry + 2));

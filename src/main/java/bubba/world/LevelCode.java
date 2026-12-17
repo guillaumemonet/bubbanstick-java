@@ -15,8 +15,8 @@ public interface LevelCode {
     /** The callback of a particle, once per frame. */
     void particle(int routine, Particle particle);
 
-    /** The callback of a block animation; {@code entryEnd} = the end of its queue entry. */
-    void blockAnimation(int routine, int entryEnd);
+    /** The callback of a block animation, at each of its steps. */
+    void blockAnimation(int routine, BlockAnimation animation);
 
     /** A start or respawn routine of the level. */
     void start(int routine);

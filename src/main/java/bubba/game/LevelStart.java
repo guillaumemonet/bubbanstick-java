@@ -30,7 +30,7 @@ public final class LevelStart {
         m.contacts.minX(m.cameraLimits.minX());
         m.contacts.maxX(m.cameraLimits.maxX());
         m.levelEnd.soundDriver(0x7bc8);
-        clearAnims(m);
+        BlockAnims.clear(m);
         m.levelCode.start(0x10b18 + (short) m.read16(0x10b18)); // the level's start routine
         m.fade.list(m.read32(0x6c5e));
         m.camera.x(0);
@@ -48,14 +48,6 @@ public final class LevelStart {
         // 0x6CB8: Bubba standing (0xA652) or jumping for joy (0xB96E), then the epilogue 0x9FD8
         int sub = m.levelEnd.done() == 0 ? HeroHandlers.standing(m) : HeroHandlers.levelEndStart(m);
         HeroStates.epilogue(m, sub);
-    }
-
-    /** 0xC666: block animation queue cleared (the count at $C750, then 20 entries of $16 bytes). */
-    static void clearAnims(GameMemory m) {
-        m.write16(0xc750, 0);
-        for (int i = 0; i < 20; i++) {
-            m.write16(0xc752 + i * 0x16, 0);
-        }
     }
 
     /** Font of the status bar (chip hunk): digits 0-9 then the "x", 24 bytes each. */

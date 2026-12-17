@@ -17,8 +17,6 @@ final class Stage3Natives {
     private Stage3Natives() {
     }
 
-    /** Byte table indexed by +$46 (switch / door states), set offset $5A7 = $12E95. */
-    private static final int STATES = 0x12e95;
 
     static void register(Map<Integer, NativeRoutine> r) {
         r.put(0x4a9a, (c, o, a4) -> copyMotionTo(c, o, a4, 1));
@@ -60,7 +58,7 @@ final class Stage3Natives {
         });
         r.put(0x413e, Stage3Natives::liftToFloor);
         r.put(0x4464, (c, o, a4) -> {
-            o.behaviourReturn(0x12e9d); // $4464: +$50 = pointer to the flag byte $12E9D
+            o.behaviourReturn(LAST_SWITCH); // $4464: +$50 = pointer to the flag byte $12E9D
             return a4;
         });
         r.put(0x45b0, Stage3Natives::heroOnTop);
@@ -304,7 +302,7 @@ final class Stage3Natives {
 
     /** $35B0: +$44 = state[$46] != 0; sprite $F8 (off) or $FA (on). */
     static int stateSprite(NativeContext c, Actor o, int a4) {
-        boolean on = c.ram.read8(STATES + (short) o.var2()) != 0;
+        boolean on = c.ram.stage3.switchAt((short) o.var2()) != 0;
         o.varByte(on ? 0xff : 0);
         o.sprite(on ? 0xfa : 0xf8);
         return a4;
@@ -312,7 +310,7 @@ final class Stage3Natives {
 
     /** $368C: +$44 = state[$46]. */
     static int readState(NativeContext c, Actor o, int a4) {
-        o.varByte(c.ram.read8(STATES + (short) o.var2()));
+        o.varByte(c.ram.stage3.switchAt((short) o.var2()));
         return a4;
     }
 
@@ -352,7 +350,7 @@ final class Stage3Natives {
         int a0 = o.behaviourReturn();
         int b = flag(c.ram, a0);
         o.varByte(b);
-        if ((b & 0x80) != 0 && a0 != 0x12e9d) {
+        if ((b & 0x80) != 0 && a0 != LAST_SWITCH) {
             flag(c.ram, a0, b + 1);
         }
         return a4;
@@ -448,19 +446,26 @@ final class Stage3Natives {
         return a4;
     }
 
-    /** The address that stands for the flag {@link bubba.world.ScriptVariables#switched}. */
-    private static final int SWITCHED = 0x10ad9;
+    /**
+     * The addresses that stand for the flags {@link bubba.world.ScriptVariables#switched} and
+     * {@link bubba.world.Stage3#lastSwitch}.
+     */
+    private static final int SWITCHED = 0x10ad9, LAST_SWITCH = 0x12e9d;
 
-    /** The flag an object points to with +$50: that of the script variables, or a byte of the level. */
+    /** The flag an object points to with +$50: one of those two, or a byte of the level. */
     private static int flag(GameMemory m, int address) {
-        return address == SWITCHED ? m.script.switched() : m.read8(address);
+        return switch (address) {
+            case SWITCHED -> m.script.switched();
+            case LAST_SWITCH -> m.stage3.lastSwitch();
+            default -> m.read8(address);
+        };
     }
 
     private static void flag(GameMemory m, int address, int v) {
-        if (address == SWITCHED) {
-            m.script.switched(v);
-        } else {
-            m.write8(address, v);
+        switch (address) {
+            case SWITCHED -> m.script.switched(v);
+            case LAST_SWITCH -> m.stage3.lastSwitch(v);
+            default -> m.write8(address, v);
         }
     }
 }

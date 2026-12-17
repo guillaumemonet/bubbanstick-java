@@ -13,8 +13,6 @@ import static bubba.entity.natives.NativeContext.SET;
  */
 final class Stage2Natives {
 
-    /** Level variables of set2.bin (absolute addresses). */
-
     private Stage2Natives() {
     }
 
@@ -33,7 +31,7 @@ final class Stage2Natives {
         r.put(0x551c, Stage2Natives::storeXInTable);
         r.put(0x5618, Stage2Natives::random44);
         r.put(0x12da2 - SET, (c, o, a4) -> {
-            o.facing(c.ram.read8(0x12c64));
+            o.facing(c.ram.stage2.walkersFacing());
             return a4;
         });
         r.put(0x12daa - SET, Stage1Natives::ySpeedFromVar);
@@ -50,16 +48,16 @@ final class Stage2Natives {
             return free ? 0x13510 : a4;
         });
         r.put(0x139f6 - SET, (c, o, a4) -> {
-            o.sprite((c.ram.read8(CHOICE) + 0x6f) * 2);
+            o.sprite((c.ram.stage2.choice() + 0x6f) * 2);
             return a4;
         });
         r.put(0x13a10 - SET, (c, o, a4) -> { // the next of 5 choices
-            int v = (byte) (c.ram.read8(CHOICE) + 1);
-            c.ram.write8(CHOICE, v >= 5 ? 0 : v);
+            int v = (byte) (c.ram.stage2.choice() + 1);
+            c.ram.stage2.choice(v >= 5 ? 0 : v);
             return a4;
         });
         r.put(0x13b36 - SET, (c, o, a4) -> {
-            c.ram.write8(CHOSEN, c.ram.read8(CHOICE));
+            c.ram.stage2.chosen(c.ram.stage2.choice());
             return a4;
         });
         r.put(0x13b94 - SET, Stage2Natives::catchBubba);
@@ -72,7 +70,7 @@ final class Stage2Natives {
         });
         r.put(0x13db2 - SET, Stage2Natives::flyToTarget);
         r.put(0x13e42 - SET, (c, o, a4) -> {
-            c.ram.write8(0x12c52, c.ram.read8(0x12c52) + 1);
+            c.ram.stage2.arrivals(c.ram.stage2.arrivals() + 1);
             return a4;
         });
         r.put(0x140b2 - SET, (c, o, a4) -> {
@@ -125,9 +123,9 @@ final class Stage2Natives {
             return a4;
         });
         r.put(0x1500a - SET, (c, o, a4) -> { // +$44 set one time out of 3
-            int n = (byte) c.ram.read8(0x12c50) - 1;
+            int n = (byte) c.ram.stage2.oneInThree() - 1;
             o.varByte(n <= 0 ? 0xff : 0);
-            c.ram.write8(0x12c50, n <= 0 ? 3 : n);
+            c.ram.stage2.oneInThree(n <= 0 ? 3 : n);
             return a4;
         });
         r.put(0x1529e - SET, (c, o, a4) -> {
@@ -273,7 +271,7 @@ final class Stage2Natives {
         boolean ge = (byte) o.varByte() >= 10;
         o.varByte(ge ? 0xff : 0);
         if (!ge) {
-            c.ram.write8(SET + 0x2370, 0);
+            c.ram.stage2.blinking(0);
         }
         return blink(c, o, a4);
     }
@@ -387,7 +385,7 @@ final class Stage2Natives {
 
     /** $538C (type 154): +$63 = (level byte $2369 == 4) ? $FF : 0. */
     static int flag2369Is4(NativeContext c, Actor o, int a4) {
-        o.kept(c.ram.read8(SET + 0x2369) == 4 ? 0xff : 0);
+        o.kept(c.ram.stage2.chosen() == 4 ? 0xff : 0);
         return a4;
     }
 
@@ -422,7 +420,6 @@ final class Stage2Natives {
     // ------------------------------------------------------------------ routines named by rare scripts
 
     /** Byte 0-4 that turns, and the one kept when chosen. */
-    private static final int CHOICE = 0x12c55, CHOSEN = 0x12c57;
     /** Animation script of an object that disappears. */
     private static final int VANISH = 0x14e8c;
 
@@ -433,13 +430,13 @@ final class Stage2Natives {
     static int chaseBubba(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
         bubba.world.Bubba b = m.bubba;
-        if (m.contacts.caught() == 0 && m.read8(0x12c54) == 0) {
+        if (m.contacts.caught() == 0 && m.stage2.chaseOver() == 0) {
             if (m.heroState.state() == 0x34) { // Bubba is dying
                 o.landed(0);
             } else if (CommonNatives.meetsBubba(m, o)) {
                 b.timer(5);
                 if (c.spawn(o, 0xba) != null) {
-                    m.write8(0x12c54, 0xff);
+                    m.stage2.chaseOver(0xff);
                 }
             }
         }
@@ -454,7 +451,7 @@ final class Stage2Natives {
         GameMemory m = c.ram;
         m.contacts.caught(0xff);
         m.contacts.catcher(o.address);
-        m.contacts.dropPoint(m.read32(0x13bac + 4 * m.read8(CHOSEN)));
+        m.contacts.dropPoint(m.read32(0x13bac + 4 * m.stage2.chosen()));
         m.contacts.swallowed(0);
         return a4;
     }
@@ -462,12 +459,12 @@ final class Stage2Natives {
     /** $13C1A: Bubba caught, to be carried to the next x of the table $13C46 (5 places), y $190. */
     static int carryBubbaAway(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        m.write8(0x12c65, 0xff);
+        m.stage2.carriedAway(0xff);
         m.contacts.caught(0xff);
         m.contacts.catcher(o.address);
-        int place = m.read8(0x12c4e);
+        int place = m.stage2.carriedTo();
         if (place != 8) {
-            m.write8(0x12c4e, place + 2);
+            m.stage2.carriedTo(place + 2);
         }
         m.contacts.dropX(m.read16(0x13c46 + place));
         m.contacts.dropY(0x190);
@@ -505,7 +502,7 @@ final class Stage2Natives {
     static int drawDoor(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
         int door = (short) (o.var() - 1);
-        m.write8(0x12c4a + door, 0);
+        m.stage2.door(door, 0);
         int offset = (door << 2) & 0xffff;
         int cell = m.map.cells() + ((offset + 0x5f30) & 0xffff);
         int block = 0x142dc + (short) (offset * 5);
@@ -565,7 +562,7 @@ final class Stage2Natives {
             return a4;
         }
         o.touched(o.touched() >> 2);
-        if ((byte) m.contacts.caught() >= 0 || m.read8(0x12c56) != 0) {
+        if ((byte) m.contacts.caught() >= 0 || m.stage2.noTarget() != 0) {
             return a4;
         }
         o.varLong(m.contacts.dropPoint());
@@ -576,13 +573,13 @@ final class Stage2Natives {
     static int createOnce(NativeContext c, Actor o, int a4) {
         o.landed(0);
         int type = o.wordAt(0x48);
-        int flag = 0x12c58 + (short) (type - 0xa2);
-        if (c.ram.read8(flag) != 0) {
+        int number = (short) (type - 0xa2);
+        if (c.ram.stage2.created(number) != 0) {
             return a4;
         }
         Actor child = c.spawn(o, type);
         if (child != null) {
-            c.ram.write8(flag, 0xff);
+            c.ram.stage2.created(number, 0xff);
             o.landed(0xff);
             child.px(o.var());
             child.py(o.var2());
@@ -603,7 +600,7 @@ final class Stage2Natives {
             if (other.type() == 0x7e) {
                 other.sprite(0xffff);
                 other.record(0);
-                m.write8(0x12c53, 0xff);
+                m.stage2.vanished(0xff);
                 other.animation(VANISH);
                 break;
             }

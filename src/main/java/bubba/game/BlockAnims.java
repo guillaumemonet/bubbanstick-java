@@ -1,6 +1,8 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
+import bubba.world.Actors;
+import bubba.world.BlockAnimation;
 
 /**
  * Block graphics animation, exact ports:
@@ -17,8 +19,6 @@ import bubba.cpu.GameMemory;
  */
 final class BlockAnims {
 
-    private static final int QUEUE = 0xc750;
-
     private BlockAnims() {
     }
 
@@ -32,39 +32,67 @@ final class BlockAnims {
     }
 
     static void run(GameMemory m) {
-        int count = m.read16(QUEUE);
-        int e = QUEUE + 2;
-        for (int left = count - 1; left >= 0; left--) {
-            while ((short) m.read16(e) <= 0) {
-                e += 0x16;
+        int i = 0;
+        for (int left = m.blockAnimationCount.get(); left > 0; left--) {
+            BlockAnimation a = m.blockAnimation(i++);
+            while ((short) a.timer() <= 0) { // free
+                a = m.blockAnimation(i++);
             }
-            int t = (m.read16(e) - 1) & 0xffff;
-            m.write16(e, t);
+            int t = (a.timer() - 1) & 0xffff;
+            a.timer(t);
             if ((short) t > 0) {
-                e += 0x16;
                 continue;
             }
-            int list = m.read32(e + 2);
-            int idx = m.read16(e + 6);
-            int a2 = list + (short) idx;
-            m.write16(e + 6, idx + 2);
-            int frame = m.read8(a2), delay = m.read8(a2 + 1);
+            int index = a.index();
+            int step = a.frames() + (short) index;
+            a.index(index + 2);
+            int frame = m.read8(step), delay = m.read8(step + 1);
             if (delay == 0) {
-                m.write16(QUEUE, m.read16(QUEUE) - 1);
+                m.blockAnimationCount.set(m.blockAnimationCount.get() - 1);
             }
-            m.write16(e, delay);
-            int d1 = frame * m.read16(e + 8);
-            if ((short) m.read16(e + 10) < 0) {
-                int routine = -m.read32(e + 10);
-                m.levelCode.blockAnimation(routine, e + 0x16);
+            a.timer(delay);
+            if (a.source() < 0) {
+                m.levelCode.blockAnimation(-a.source(), a);
             } else {
-                int src = d1 + m.read32(e + 10);
-                int dst = m.read32(e + 14);
-                m.write32(e + 14, dst + (short) m.read16(e + 18));
-                blit(m, src, dst, m.read16(e + 20));
+                int target = a.target();
+                a.target(target + (short) a.targetStep());
+                blit(m, frame * a.pictureSize() + a.source(), target, a.blitSize());
             }
-            e += 0x16;
         }
+    }
+
+    /** 0xC666: no animation left. */
+    static void clear(GameMemory m) {
+        m.blockAnimationCount.set(0);
+        for (int i = 0; i < Actors.BLOCK_ANIMATION_COUNT; i++) {
+            m.blockAnimation(i).timer(0);
+        }
+    }
+
+    /**
+     * 0xC67A: a new animation, in the last free record, that starts in the next frame. When all
+     * are used, the place before the first one (the original's callers still write a timer there).
+     */
+    static BlockAnimation start(GameMemory m, int frames, int size, int source, int target, int targetStep) {
+        int count = m.blockAnimationCount.get();
+        if ((short) count >= Actors.BLOCK_ANIMATION_COUNT) {
+            return m.blockAnimation(-1);
+        }
+        int i = Actors.BLOCK_ANIMATION_COUNT - 1;
+        while ((short) m.blockAnimation(i).timer() > 0) {
+            i--;
+        }
+        m.blockAnimationCount.set(count + 1);
+        BlockAnimation a = m.blockAnimation(i);
+        a.timer(1);
+        a.frames(frames);
+        a.index(0);
+        a.pictureSize(size);
+        a.source(source);
+        a.target(target);
+        a.targetStep(targetStep);
+        a.blitSize((((size & 0xffff) >>> 1) << 6) + 1); // (size / 2) lines, 1 word wide
+        return a;
     }
 
     /** Blit A -> D, one word wide, modulos 0: (size >> 6) words copied. */

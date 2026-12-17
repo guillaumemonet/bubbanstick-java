@@ -294,8 +294,8 @@ final class Stage5Boss {
     /** $1380E: $10A60 = $40, $10A62 = the word $12D58, $1089C = the long $12D5A. */
     private static void restoreSavedPosition(GameMemory g) {
         g.level.blockRange(0x40);
-        g.level.blockStep(g.read16(0x12d58));
-        g.slideSpeed.set(g.read32(0x12d5a));
+        g.level.blockStep(g.stage5.keptBlockStep());
+        g.slideSpeed.set(g.stage5.keptSlideSpeed());
     }
 
     /** $148E2: one time in 5, a new object $9A-$9D (in turn), the script waiting at $14930. */
@@ -427,11 +427,11 @@ final class Stage5Boss {
             return next;
         }
         obj.animationReturn(next);
-        if (g.read32(0x12d5e) != 0) {
+        if (g.stage5.spark() != 0) {
             int x = obj.px(), y = obj.py();
-            obj.px(g.read16(0x12d5e));
-            obj.py(g.read16(0x12d60));
-            g.write32(0x12d5e, 0);
+            obj.px(g.stage5.sparkX());
+            obj.py(g.stage5.sparkY());
+            g.stage5.spark(0);
             ObjectLoop.effect(g, obj, 0xaf);
             ObjectLoop.effect(g, obj, 0xb0);
             obj.py(y);

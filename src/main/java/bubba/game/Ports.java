@@ -160,7 +160,7 @@ public final class Ports {
         plain(0x8638, LevelStart::statusBar);
         plain(0x6cd8, m -> { }); // input routine: nothing (rts)
         PORTS.put(0xc666, result(c -> {
-            LevelStart.clearAnims(c.mem);
+            BlockAnims.clear(c.mem);
             c.a[0] = 0xc752 + 20 * 0x16;
             c.d[0] = 0xffff;
         }, 0, 8));
@@ -228,7 +228,9 @@ public final class Ports {
         level.scripts.keySet().forEach(addr -> install(cpu, addr,
                 result(c -> c.a[4] = level.script(addr, object(c), c.a[4]), 12)));
         level.particles.keySet().forEach(addr -> install(cpu, addr, c -> level.particle(addr, c.mem.particle(c.a[0]))));
-        level.blocks.keySet().forEach(addr -> install(cpu, addr, c -> level.blockAnimation(addr, c.a[0])));
+        // a0 = the end of the animation's record
+        level.blocks.keySet().forEach(addr -> install(cpu, addr, c -> level.blockAnimation(addr,
+                c.mem.blockAnimation((c.a[0] - 0xc752) / 0x16 - 1))));
         level.starts.keySet().forEach(addr -> install(cpu, addr, c -> level.start(addr)));
     }
 

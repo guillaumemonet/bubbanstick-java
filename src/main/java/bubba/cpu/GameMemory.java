@@ -3,6 +3,8 @@ package bubba.cpu;
 import bubba.engine.Assets;
 import bubba.world.Actor;
 import bubba.world.Actors;
+import bubba.world.BlockAnimation;
+import bubba.world.BlockSequence;
 import bubba.world.Bubba;
 import bubba.world.Camera;
 import bubba.world.CameraLimits;
@@ -27,11 +29,19 @@ import bubba.world.Record;
 import bubba.world.Screen;
 import bubba.world.ScriptVariables;
 import bubba.world.Sensors;
+import bubba.world.SequenceChoice;
+import bubba.world.Stage1;
+import bubba.world.Stage2;
+import bubba.world.Stage3;
+import bubba.world.Stage4;
+import bubba.world.Stage5;
+import bubba.world.StageRecord;
 import bubba.world.Status;
 import bubba.world.Stix;
 import bubba.world.StixBox;
 import bubba.world.Triggers;
 import bubba.world.Variable;
+import bubba.world.Wander;
 
 /**
  * The game's address space, rebuilt like the original: decrunched code hunk at 0, chip hunk at
@@ -88,6 +98,16 @@ public final class GameMemory {
     public final Sensors sensors = actors.sensors;
     public final Triggers triggers = actors.triggers;
     public final LayerSort layerSort = actors.layerSort;
+    /** How many block animations there are. */
+    public final Variable blockAnimationCount = actors.blockAnimationCount;
+    public final Stage1 stage1 = actors.stage1;
+    public final Stage2 stage2 = actors.stage2;
+    public final Stage3 stage3 = actors.stage3;
+    public final Stage4 stage4 = actors.stage4;
+    public final Wander wander = actors.wander;
+    public final Stage5 stage5 = actors.stage5;
+    public final SequenceChoice sequenceChoice = actors.sequenceChoice;
+    public final BlockSequence blockSequence = actors.blockSequence;
     public final Contacts contacts = actors.contacts;
     /** Index of the stage, 0-4. */
     public final Variable stage = actors.stage;
@@ -112,6 +132,11 @@ public final class GameMemory {
     /** The actor at an address kept in the level data (lists, script variables): see {@link Actors#at}. */
     public Actor actor(int address) {
         return actors.at(address);
+    }
+
+    /** A block animation by its number: see {@link Actors#blockAnimation}. */
+    public BlockAnimation blockAnimation(int index) {
+        return actors.blockAnimation(index);
     }
 
     /** The particle at an address: see {@link Actors#particle}. */
@@ -259,7 +284,7 @@ public final class GameMemory {
         }
         Record o = actors.owner(addr);
         if (o != null) {
-            if (LEAKS) {
+            if (LEAKS && !(o instanceof StageRecord s && !s.inUse())) {
                 leak();
             }
             return o.byteAt(addr - o.address);
@@ -293,7 +318,7 @@ public final class GameMemory {
         if (mapped(addr)) {
             Record o = actors.owner(addr);
             if (o != null) {
-                if (LEAKS) {
+                if (LEAKS && !(o instanceof StageRecord s && !s.inUse())) {
                     leak();
                 }
                 o.byteAt(addr - o.address, v);

@@ -13,6 +13,8 @@ public final class Actors {
     public static final int SMALL = 0x17ed8, SMALL_COUNT = 32, BIG = 0x1a0ba, BIG_COUNT = 16;
     /** The particles. */
     public static final int PARTICLES = 0x1961a, PARTICLE_COUNT = 40;
+    /** The animations of blocks. */
+    public static final int BLOCK_ANIMATIONS = 0xc752, BLOCK_ANIMATION_COUNT = 20;
 
     private static final int FIRST = Fade.ADDRESS, END = BIG + BIG_COUNT * Actor.SIZE;
 
@@ -72,6 +74,16 @@ public final class Actors {
     public final Sensors sensors;
     public final Triggers triggers;
     public final LayerSort layerSort;
+    /** How many block animations there are. */
+    public final Variable blockAnimationCount;
+    public final Stage1 stage1;
+    public final Stage2 stage2;
+    public final Stage3 stage3;
+    public final Stage4 stage4;
+    public final Wander wander;
+    public final Stage5 stage5;
+    public final SequenceChoice sequenceChoice;
+    public final BlockSequence blockSequence;
     /** Every record with a state. */
     private final java.util.List<Record> all = new java.util.ArrayList<>();
     /** The record that holds the address FIRST + i. */
@@ -119,6 +131,18 @@ public final class Actors {
         sensors = add(new Sensors(memory));
         triggers = add(new Triggers(memory));
         layerSort = add(new LayerSort(memory));
+        blockAnimationCount = add(new Variable(memory, BLOCK_ANIMATIONS - 2, 2));
+        stage1 = add(new Stage1(memory));
+        stage2 = add(new Stage2(memory));
+        stage3 = add(new Stage3(memory));
+        stage4 = add(new Stage4(memory));
+        wander = add(new Wander(memory));
+        stage5 = add(new Stage5(memory));
+        sequenceChoice = add(new SequenceChoice(memory));
+        blockSequence = add(new BlockSequence(memory));
+        for (int i = 0; i < BLOCK_ANIMATION_COUNT; i++) {
+            add(new BlockAnimation(memory, BLOCK_ANIMATIONS + i * BlockAnimation.SIZE, BlockAnimation.SIZE));
+        }
         for (int i = 0; i < SMALL_COUNT; i++) {
             add(new Actor(memory, SMALL + i * Actor.SIZE, Actor.SIZE));
         }
@@ -159,6 +183,12 @@ public final class Actors {
     public Particle particle(int address) {
         address &= 0xffffff;
         return owner(address) instanceof Particle p && p.address == address ? p : new Particle(memory, address, 0);
+    }
+
+    /** A block animation by its number; -1 or too high: a view on the memory there. */
+    public BlockAnimation blockAnimation(int index) {
+        int address = BLOCK_ANIMATIONS + index * BlockAnimation.SIZE;
+        return owner(address) instanceof BlockAnimation b ? b : new BlockAnimation(memory, address, 0);
     }
 
     /** Every state copied to the memory image (snapshot). */

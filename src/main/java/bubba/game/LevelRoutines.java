@@ -6,6 +6,7 @@ import bubba.entity.natives.NativeRoutine;
 import bubba.entity.natives.Natives;
 import bubba.level.LevelData;
 import bubba.world.Actor;
+import bubba.world.BlockAnimation;
 import bubba.world.Particle;
 import bubba.world.LevelCode;
 
@@ -31,10 +32,10 @@ public final class LevelRoutines implements LevelCode {
         void run(GameMemory m, Particle particle);
     }
 
-    /** The callback of a block animation; {@code entryEnd} = the end of its queue entry. */
+    /** The callback of a block animation, at each of its steps. */
     @FunctionalInterface
     interface Block {
-        void run(GameMemory m, int entryEnd);
+        void run(GameMemory m, BlockAnimation animation);
     }
 
     /** A start or respawn routine of the level. */
@@ -128,8 +129,8 @@ public final class LevelRoutines implements LevelCode {
     }
 
     @Override
-    public void blockAnimation(int routine, int entryEnd) {
-        find(blocks, "block animation", routine).run(memory, entryEnd);
+    public void blockAnimation(int routine, BlockAnimation animation) {
+        find(blocks, "block animation", routine).run(memory, animation);
     }
 
     @Override

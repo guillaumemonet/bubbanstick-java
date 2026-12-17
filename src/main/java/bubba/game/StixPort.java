@@ -1,5 +1,9 @@
 package bubba.game;
 
+import bubba.world.Actor;
+import bubba.world.Bubba;
+import bubba.world.Stix;
+
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 
@@ -26,7 +30,7 @@ import java.util.Map;
  */
 final class StixPort {
 
-    private static final int S = 0x10988, H = 0x10910, FLAGS = 0x1750b;
+    private static final int FLAGS = 0x1750b;
 
 
     private StixPort() {
@@ -59,8 +63,8 @@ final class StixPort {
             c.d[5] = d5;
             c.d[6] = d6;
             c.d[7] = d7;
-            c.a[0] = S;
-            c.a[1] = H;
+            c.a[0] = Stix.ADDRESS;
+            c.a[1] = Bubba.ADDRESS;
             c.a[3] = a3;
             c.a[5] = a5;
             Calls.call(c, addr);
@@ -77,7 +81,7 @@ final class StixPort {
 
         /** 0xBDD8: sound d0 at Stix (all registers kept). */
         void sound(int n) {
-            Sound.play(m, n, 0, S);
+            Sound.play(m, n, 0, m.stix);
         }
 
         void flag(int bit, boolean on) {
@@ -89,15 +93,15 @@ final class StixPort {
     static void run(M68k c) {
         St s = new St(c);
         GameMemory m = s.m;
-        m.write16(S + 0x82, m.read16(S + 0x82) & 0xff7d);
-        int state = s.w(S + 0x9c);
+        m.stix.flags(m.stix.flags() & 0xff7d);
+        int state = (short) s.m.stix.phaseState();
         if (state > 4) {
-            int dx = (short) (m.read16(S + 2) - m.read16(H + 2));
+            int dx = (short) (m.stix.px() - m.bubba.px());
             if ((short) Math.abs(dx) >= 0x1b0) {
                 back(s);
                 return;
             }
-            int dy = (short) (m.read16(S + 6) - m.read16(H + 6) + 0x20);
+            int dy = (short) (m.stix.py() - m.bubba.py() + 0x20);
             if ((short) Math.abs(dy) >= 0x138) {
                 back(s);
                 return;
@@ -113,7 +117,7 @@ final class StixPort {
             case 0xc2c4 -> hitEnemy(s);
             case 0xbf60 -> stuck(s);
             case 0xbf06 -> { // state -2 (the word before the table): held by Bubba
-                m.write32(S + 0x44, 0);
+                m.stix.target(0);
                 s.flag(2, false);
             }
             default -> throw new IllegalStateException(String.format("Stix state %d -> $%X", state, target));
@@ -125,86 +129,86 @@ final class StixPort {
     /** 0xBF18 / 0xBF1C: stuck in the ground (d1 = 7: start of the animation, 0: end). */
     private static void stick(St s, int d1) {
         GameMemory m = s.m;
-        m.write32(0xbf14, m.read32(S + 0x44));
-        m.write16(S + 0x9c, 0xc);
+        m.write32(0xbf14, m.stix.target());
+        m.stix.phaseState(0xc);
         int d0 = 0xc0000;
         int a2 = 0xbfb4;
-        if (s.w(S + 0xa) >= 8) {
+        if ((short) s.m.stix.direction() >= 8) {
             a2 = 0xbfc4;
             d0 = -d0;
         }
         a2 += 2 * (short) d1;
-        m.write32(S + 0xc, a2);
-        m.write16(S + 0x4e, 8 - d1);
-        m.write16(S + 0x34, 0);
-        m.write32(S + 0x44, d0);
-        m.write32(S + 0x28, 0);
+        m.stix.shakeScript(a2);
+        m.stix.step(8 - d1);
+        m.stix.flightTimer(0);
+        m.stix.target(d0);
+        m.stix.vx(0);
         stuck(s);
     }
 
     /** 0xBF60. */
     private static void stuck(St s) {
         GameMemory m = s.m;
-        int t = (byte) (m.read8(S + 0x34) - 1);
-        m.write8(S + 0x34, t);
+        int t = (byte) (m.stix.flightTimerByte() - 1);
+        m.stix.flightTimerByte(t);
         if (t <= 0) {
-            int n = (short) (m.read16(S + 0x4e) - 1);
-            m.write16(S + 0x4e, n);
+            int n = (short) (m.stix.step() - 1);
+            m.stix.step(n);
             if (n < 0) {
                 endStuck(s);
                 return;
             }
-            int a2 = m.read32(S + 0xc);
-            m.write8(S + 0x34, m.read8(a2));
-            m.write8(S + 0xb, m.read8(a2 + 1));
-            m.write32(S + 0xc, a2 + 2);
+            int a2 = m.stix.shakeScript();
+            m.stix.flightTimerByte(m.read8(a2));
+            m.stix.spriteLow(m.read8(a2 + 1));
+            m.stix.shakeScript(a2 + 2);
         }
         s.flag(1, true);
-        m.write16(S + 0x82, m.read16(S + 0x82) | 0x82);
-        int carrier = m.read32(0xbf14);
-        if (carrier == 0) {
+        m.stix.flags(m.stix.flags() | 0x82);
+        Actor carrier = m.actor(m.read32(0xbf14));
+        if (!carrier.exists()) {
             return;
         }
-        if (m.read8(carrier + 0x9c) == 0) {
+        if (carrier.stuckByStix() == 0) {
             planted(s);
             return;
         }
         follow(m, carrier);
     }
 
-    private static void follow(GameMemory m, int carrier) {
-        int vx = m.read32(carrier + 0x28), vy = m.read32(carrier + 0x2c);
-        m.write32(S + 0x28, vx);
-        m.write32(S + 0x2c, vy);
-        m.write32(S + 2, m.read32(S + 2) + vx);
-        m.write32(S + 6, m.read32(S + 6) + vy);
+    private static void follow(GameMemory m, Actor carrier) {
+        int vx = carrier.vx(), vy = carrier.vy();
+        m.stix.vx(vx);
+        m.stix.vy(vy);
+        m.stix.x(m.stix.x() + vx);
+        m.stix.y(m.stix.y() + vy);
     }
 
     /** 0xBFD4: out of the ground, flying again. */
     private static void endStuck(St s) {
         GameMemory m = s.m;
         s.sound(0xb);
-        int carrier = m.read32(0xbf14);
-        if (carrier != 0) {
-            m.write8(carrier + 0x9c, 0);
+        Actor carrier = m.actor(m.read32(0xbf14));
+        if (carrier.exists()) {
+            carrier.stuckByStix(0);
         }
-        m.write16(S + 0x34, 8);
-        m.write32(S + 0x28, m.read32(S + 0x44));
-        m.write32(S + 0x2c, 0);
-        m.write16(S + 0xa, (m.read16(S + 0xa) & 1) * 8 + 4);
+        m.stix.flightTimer(8);
+        m.stix.vx(m.stix.target());
+        m.stix.vy(0);
+        m.stix.direction((m.stix.direction() & 1) * 8 + 4);
         launch(s);
     }
 
     /** 0xC006. */
     private static void launch(St s) {
         GameMemory m = s.m;
-        if (m.read32(S + 0x28) == 0) {
+        if (m.stix.vx() == 0) {
             back(s);
             return;
         }
-        m.write32(S + 0x44, S + 0x28);
+        m.stix.target(Stix.ADDRESS + 0x28);
         m.write8(0xbdd7, 0xff);
-        m.write16(S + 0x9c, 0);
+        m.stix.phaseState(0);
         flying(s);
     }
 
@@ -212,32 +216,32 @@ final class StixPort {
     private static void flying(St s) {
         GameMemory m = s.m;
         s.flag(2, true);
-        int t = (short) (m.read16(S + 0x34) - 1);
-        m.write16(S + 0x34, t);
+        int t = (short) (m.stix.flightTimer() - 1);
+        m.stix.flightTimer(t);
         if (t < 0) {
-            m.write16(S + 0x9c, 2);
+            m.stix.phaseState(2);
             slowing(s);
             return;
         }
-        m.write32(S + 2, m.read32(S + 2) + m.read32(S + 0x28));
-        m.write32(S + 6, m.read32(S + 6) + m.read32(S + 0x2c));
+        m.stix.x(m.stix.x() + m.stix.vx());
+        m.stix.y(m.stix.y() + m.stix.vy());
         collide(s);
     }
 
     /** 0xC2C4: state A. */
     private static void hitEnemy(St s) {
         GameMemory m = s.m;
-        int n = (short) (m.read16(S + 0x4e) - 1);
-        m.write16(S + 0x4e, n);
+        int n = (short) (m.stix.step() - 1);
+        m.stix.step(n);
         if (n < 0) {
             back(s);
             return;
         }
-        int d0 = m.read32(S + 0x28) >> 1, d1 = m.read32(S + 0x2c) >> 1;
+        int d0 = m.stix.vx() >> 1, d1 = m.stix.vy() >> 1;
         m.write32(0x28, d0); // movem.l d0-d1, $28.w: absolute address in the original
         m.write32(0x2c, d1);
-        m.write32(S + 2, m.read32(S + 2) + d0);
-        m.write32(S + 6, m.read32(S + 6) + d1);
+        m.stix.x(m.stix.x() + d0);
+        m.stix.y(m.stix.y() + d1);
         collide(s);
     }
 
@@ -245,24 +249,32 @@ final class StixPort {
     private static void slowing(St s) {
         GameMemory m = s.m;
         s.flag(2, true);
-        int a2 = m.read32(S + 0x44);
-        int d0 = (short) m.read16(a2) < 0 ? 0x30000 : 0xfffd0000;
-        int v = m.read32(a2) + d0;
-        m.write32(a2, v);
+        boolean alongX = m.stix.target() == Stix.ADDRESS + 0x28; // else +$2C, the y speed
+        int speed = alongX ? m.stix.vx() : m.stix.vy();
+        int v = speed + (speed < 0 ? 0x30000 : 0xfffd0000);
+        if (alongX) {
+            m.stix.vx(v);
+        } else {
+            m.stix.vy(v);
+        }
         if (v >= 0 ? v <= 0x60000 : v >= 0xfffa0000) {
             back(s);
             return;
         }
-        m.write32(a2 - 0x26, m.read32(a2 - 0x26) + v);
+        if (alongX) {
+            m.stix.x(m.stix.x() + v);
+        } else {
+            m.stix.y(m.stix.y() + v);
+        }
         collide(s);
     }
 
     /** 0xC324: back to Bubba. */
     private static void back(St s) {
         GameMemory m = s.m;
-        m.write32(S + 0x44, 0);
-        m.write16(S + 0x34, 0);
-        m.write16(S + 0x9c, 4);
+        m.stix.target(0);
+        m.stix.flightTimer(0);
+        m.stix.phaseState(4);
         coming(s);
     }
 
@@ -270,28 +282,28 @@ final class StixPort {
     private static void coming(St s) {
         GameMemory m = s.m;
         s.flag(2, true);
-        int d4 = (short) ((s.w(H + 0x1a) >> 1) + m.read16(H + 0x16));
-        int hy = (short) (m.read16(H + 6) + d4);
+        int d4 = (short) (((short) s.m.bubba.boxHeight() >> 1) + m.bubba.boxY());
+        int hy = (short) (m.bubba.py() + d4);
         d4 = (short) -d4;
-        int d0 = (short) (m.read16(S + 2) - m.read16(H + 2));
-        int d1 = (short) (m.read16(S + 6) - hy);
+        int d0 = (short) (m.stix.px() - m.bubba.px());
+        int d1 = (short) (m.stix.py() - hy);
         int ax = (short) Math.abs(d0), ay = (short) Math.abs(d1);
         if (ax <= 0x10 && ay <= 0x18 && m.read16(0xbda4) != 0x34) {
-            m.write8(H + 0x56, 0xff);
+            m.bubba.holdsStix(0xff);
             s.flag(2, false);
             return;
         }
         if ((short) (m.read16(0xbdd2) ^ d0) < 0) { // previous dx / dy ($BDD2 / $BDD4)
-            int v = m.read32(S + 0x28);
-            m.write32(S + 0x28, v - (v >> 2));
+            int v = m.stix.vx();
+            m.stix.vx(v - (v >> 2));
         }
         if ((short) (m.read16(0xbdd4) ^ d1) < 0) {
-            int v = m.read32(S + 0x2c) >> 1;
-            m.write32(S + 0x2c, v - (v >> 2));
+            int v = m.stix.vy() >> 1;
+            m.stix.vy(v - (v >> 2));
         }
         m.write16(0xbdd2, d0);
         m.write16(0xbdd4, d1);
-        int vx = (d0 < 0 ? 0x10000 : -0x10000) + m.read32(S + 0x28);
+        int vx = (d0 < 0 ? 0x10000 : -0x10000) + m.stix.vx();
         if (vx < 0) {
             if (vx < 0xfff40000) {
                 vx = 0xfff40000;
@@ -299,16 +311,16 @@ final class StixPort {
         } else if (vx > 0xc0000) {
             vx = 0xc0000;
         }
-        int vy = (d1 < 0 ? 0x10000 : -0x10000) + m.read32(S + 0x2c);
+        int vy = (d1 < 0 ? 0x10000 : -0x10000) + m.stix.vy();
         if (vy < 0xfff40000) {
             vy = 0xfff40000;
         }
-        m.write32(S + 0x28, vx);
-        m.write32(S + 0x2c, vy);
-        m.write32(S + 2, m.read32(S + 2) + vx);
-        m.write32(S + 6, m.read32(S + 6) + vy);
-        int dir = direction(s.w(S + 2), s.w(S + 6), s.w(H + 2), (short) (m.read16(H + 6) - d4));
-        int diff = (short) (dir - m.read16(S + 0xa));
+        m.stix.vx(vx);
+        m.stix.vy(vy);
+        m.stix.x(m.stix.x() + vx);
+        m.stix.y(m.stix.y() + vy);
+        int dir = direction((short) s.m.stix.px(), (short) s.m.stix.py(), (short) s.m.bubba.px(), (short) (m.bubba.py() - d4));
+        int diff = (short) (dir - m.stix.direction());
         if (diff != 0) {
             int step;
             if (diff < 0) {
@@ -316,7 +328,7 @@ final class StixPort {
             } else {
                 step = diff - 8 < 0 ? 1 : -1;
             }
-            m.write16(S + 0xa, (m.read16(S + 0xa) + step) & 0xf);
+            m.stix.direction((m.stix.direction() + step) & 0xf);
         }
         collide(s);
     }
@@ -324,9 +336,9 @@ final class StixPort {
     /** 0xC46E: state 6. */
     private static void riding(St s) {
         GameMemory m = s.m;
-        int carrier = m.read32(S + 0x44);
-        if (carrier != 0) {
-            if (m.read8(carrier + 0x9c) == 0) {
+        Actor carrier = m.actor(m.stix.target());
+        if (carrier.exists()) {
+            if (carrier.stuckByStix() == 0) {
                 s.sound(0xb);
                 launch(s);
                 return;
@@ -340,18 +352,18 @@ final class StixPort {
     private static void planted(St s) {
         GameMemory m = s.m;
         s.flag(1, true);
-        m.write16(S + 0x82, m.read16(S + 0x82) | 0x82);
-        int d0 = s.w(S + 0x34);
+        m.stix.flags(m.stix.flags() | 0x82);
+        int d0 = (short) s.m.stix.flightTimer();
         if (d0 < 0) {
             d0 = (short) (d0 + 1);
             int d1 = m.read32(0xc50c + (short) (((d0 + 4) << 2) & 0xffff));
-            if ((m.read8(S + 0x30) & 0x80) != 0) {
+            if ((m.stix.facing() & 0x80) != 0) {
                 d1 = -d1;
             }
-            m.write32(S + 2, m.read32(S + 2) + d1);
+            m.stix.x(m.stix.x() + d1);
             if (d0 >= 0) {
-                m.write16(S + 0x34, 0xfa);
-                m.write16(S + 0xa, (m.read16(S + 0xa) & 1) * 8 + 4);
+                m.stix.flightTimer(0xfa);
+                m.stix.direction((m.stix.direction() & 1) * 8 + 4);
                 collide(s);
                 return;
             }
@@ -362,7 +374,7 @@ final class StixPort {
             }
             d0 = (short) (d0 - 1);
         }
-        m.write16(S + 0x34, d0);
+        m.stix.flightTimer(d0);
         if (d0 != 0) {
             collide(s);
         } else {
@@ -374,19 +386,19 @@ final class StixPort {
     private static void bounced(St s) {
         GameMemory m = s.m;
         s.flag(2, false);
-        int n = (short) (m.read16(S + 0x4e) - 1);
-        m.write16(S + 0x4e, n);
+        int n = (short) (m.stix.step() - 1);
+        m.stix.step(n);
         if (n <= 0) {
             back(s);
             return;
         }
-        int vx = slow(m.read32(S + 0x28));
-        m.write32(S + 0x28, vx);
-        m.write32(S + 2, m.read32(S + 2) + vx);
-        int vy = slow(m.read32(S + 0x2c));
-        m.write32(S + 0x2c, vy);
-        m.write32(S + 6, m.read32(S + 6) + vy);
-        m.write16(S + 0xa, (m.read16(S + 0xa) - 1) & 0xf);
+        int vx = slow(m.stix.vx());
+        m.stix.vx(vx);
+        m.stix.x(m.stix.x() + vx);
+        int vy = slow(m.stix.vy());
+        m.stix.vy(vy);
+        m.stix.y(m.stix.y() + vy);
+        m.stix.direction((m.stix.direction() - 1) & 0xf);
         collide(s);
     }
 
@@ -404,13 +416,13 @@ final class StixPort {
 
     private static void collide(St s) {
         GameMemory m = s.m;
-        int x = s.w(S + 2), y = s.w(S + 6);
+        int x = (short) s.m.stix.px(), y = (short) s.m.stix.py();
         if ((m.read8(FLAGS) & 4) == 0) {
             return;
         }
         int x0 = x - 4, y0 = y - 4, x1 = x + 4, y1 = y + 4;
         if (m.read8(0xbdd7) != 0) {
-            if ((m.read8(H + 0x55) & 0x80) != 0) {
+            if ((m.bubba.facingLeft() & 0x80) != 0) {
                 x1 += 0x18;
             } else {
                 x0 -= 0x18;
@@ -420,7 +432,7 @@ final class StixPort {
         m.write16(0xbdcc, y0);
         m.write16(0xbdce, x1);
         m.write16(0xbdd0, y1);
-        if (s.w(S + 0x9c) < 4) {
+        if ((short) s.m.stix.phaseState() < 4) {
             // the map: block attribute under Stix
             int a3 = m.read32(0x10888);
             int d3 = ((short) y >> 4 & 0xffff) * m.read16(0x10a48);
@@ -433,22 +445,22 @@ final class StixPort {
                 int d0 = s.w(0xbdca), d1 = s.w(0xbdcc), d2 = s.w(0xbdce), b3 = s.w(0xbdd0);
                 int n = m.read16(0x1767a);
                 for (int i = 0; i < n; i++) {
-                    int o = m.read32(0x1767c + 4 * i);
-                    int e = (short) (m.read16(o + 2) + m.read16(o + 0x14));
+                    Actor o = m.actor(m.read32(0x1767c + 4 * i));
+                    int e = (short) (o.px() + o.boxX());
                     if (d2 <= e) {
                         continue;
                     }
-                    e = (short) (e + m.read16(o + 0x18));
+                    e = (short) (e + o.boxWidth());
                     if (d0 >= e) {
                         continue;
                     }
-                    e = (short) (m.read16(o + 6) + m.read16(o + 0x16));
+                    e = (short) (o.py() + o.boxY());
                     if (b3 <= e) {
                         continue;
                     }
-                    e = (short) (e + m.read16(o + 0x1a));
+                    e = (short) (e + o.boxHeight());
                     if (d1 < e) {
-                        m.write8(o + 0x67, 0xff);
+                        o.touchedLow(0xff);
                         wall = true;
                         break;
                     }
@@ -457,10 +469,10 @@ final class StixPort {
             if (wall) {
                 m.write8(0xbdd6, 0xff);
                 s.sound(6);
-                m.write16(S + 0x9c, 8);
-                m.write32(S + 0x28, -m.read32(S + 0x28));
-                m.write32(S + 0x2c, -m.read32(S + 0x2c));
-                m.write16(S + 0x4e, 0x20);
+                m.stix.phaseState(8);
+                m.stix.vx(-m.stix.vx());
+                m.stix.vy(-m.stix.vy());
+                m.stix.step(0x20);
             }
         }
         enemies(s);
@@ -469,7 +481,7 @@ final class StixPort {
     /** 0xC118: the enemies (+$9D hit points) touched. */
     private static void enemies(St s) {
         GameMemory m = s.m;
-        int x = s.w(S + 2), y = s.w(S + 6);
+        int x = (short) s.m.stix.px(), y = (short) s.m.stix.py();
         s.d0 = x - 0xc;
         s.d1 = y - 4;
         s.d2 = x + 0xc;
@@ -481,104 +493,104 @@ final class StixPort {
         }
         s.d7 = n - 1;
         while (s.d7 >= 0) {
-            int o = m.read32(s.a3);
+            Actor o = m.actor(m.read32(s.a3));
             s.a3 += 4;
-            s.a5 = o;
-            if (m.read8(o + 0x9d) != 0 && m.read16(o + 0x3a) == 0 && inside(s, o)) {
+            s.a5 = o.address;
+            if (o.strength() != 0 && o.timer() == 0 && inside(s, o)) {
                 hit(s, o);
             }
             s.d7 = (short) (s.d7 - 1);
         }
         if (m.read8(0xbdd6) != 0) {
-            s.a5 = S;
+            s.a5 = Stix.ADDRESS;
             s.d0 = 0x18;
             s.call(0xfb58);
             m.write8(0xbdd6, 0);
         }
     }
 
-    private static boolean inside(St s, int o) {
+    private static boolean inside(St s, Actor o) {
         GameMemory m = s.m;
-        int e = (short) (m.read16(o + 2) + m.read16(o + 0x14));
+        int e = (short) (o.px() + o.boxX());
         if ((short) s.d2 <= e) {
             return false;
         }
-        e = (short) (e + m.read16(o + 0x18));
+        e = (short) (e + o.boxWidth());
         if ((short) s.d0 >= e) {
             return false;
         }
-        e = (short) (m.read16(o + 6) + m.read16(o + 0x16));
+        e = (short) (o.py() + o.boxY());
         if ((short) s.d3 <= e) {
             return false;
         }
-        e = (short) (e + m.read16(o + 0x1a));
+        e = (short) (e + o.boxHeight());
         return (short) s.d1 < e;
     }
 
     /** 0xC1D6: Stix hits an enemy. */
-    private static void hit(St s, int o) {
+    private static void hit(St s, Actor o) {
         GameMemory m = s.m;
         m.write8(0xbdd6, 0xff);
-        int k = (m.read16(S + 0xa) << 2) & 0xffff;
+        int k = (m.stix.direction() << 2) & 0xffff;
         int vx = m.read16(0xc196 + (short) k) << 16, vy = m.read16(0xc198 + (short) k) << 16;
-        m.write32(S + 0x28, vx);
-        m.write32(S + 0x2c, vy);
-        m.write16(S + 0x4e, 4);
-        m.write16(S + 0x9c, 0xa);
+        m.stix.vx(vx);
+        m.stix.vy(vy);
+        m.stix.step(4);
+        m.stix.phaseState(0xa);
         s.flag(2, false);
-        m.write8(o + 0x67, 0xff);
-        s.d5 = (vx & 0xffff0000) | m.read16(o + 2);
-        s.d6 = (vy & 0xffff0000) | m.read16(o + 0x5c);
+        o.touchedLow(0xff);
+        s.d5 = (vx & 0xffff0000) | o.px();
+        s.d6 = (vy & 0xffff0000) | o.type();
         s.d6 = (s.d6 & 0xffff0000) | ((s.d6 * 2) & 0xffff);
         int a4 = 0x111a6 + (short) s.d6;
         a4 += (short) m.read16(a4);
         if (m.read8(a4 + 0x17) == 0) {
-            int left = (m.read8(o + 0x9d) - 1) & 0xff;
-            m.write8(o + 0x9d, left);
+            int left = (o.strength() - 1) & 0xff;
+            o.strength(left);
             if (left == 0) {
-                HeroContacts.addScore(m, o + 0x60);
+                HeroContacts.addScore(m, o);
                 s.d5 = (s.d5 & 0xffff0000) | (s.d0 & 0xffff);
                 s.d6 = (s.d6 & 0xffff0000) | (s.d1 & 0xffff);
-                s.a5 = o;
+                s.a5 = o.address;
                 s.call(0xdc90);
                 s.d1 = (s.d1 & 0xffff0000) | (s.d6 & 0xffff);
                 s.d0 = (s.d0 & 0xffff0000) | (s.d5 & 0xffff);
             }
-            m.write16(o + 0x3a, 8);
+            o.timer(8);
             return;
         }
         a4 += 0x18;
-        int left = (m.read8(o + 0x9d) - 1) & 0xff;
-        m.write8(o + 0x9d, left);
+        int left = (o.strength() - 1) & 0xff;
+        o.strength(left);
         if (left == 0) {
-            HeroContacts.addScore(m, o + 0x60);
+            HeroContacts.addScore(m, o);
             a4 += 6;
         }
-        m.write16(o + 0x84, m.read16(o + 0x82));
-        m.write8(o + 0x83, m.read8(o + 0x83) & ~4);
-        m.write32(o + 0xa2, m.read32(o + 0x10));
-        m.write32(o + 0xa6, m.read32(o + 0x4c));
-        m.write32(o + 0xaa, m.read32(o + 0x50));
-        m.write32(o + 0xae, m.read32(o + 0xc));
-        m.write32(o + 0xb2, m.read32(o + 0x32));
-        m.write32(o + 0xb6, m.read32(o + 0x36));
-        m.write32(o + 0x4c, 0);
-        m.write32(o + 0x32, 0);
-        m.write16(o + 0x3a, 0x7fff);
+        o.savedFlags(o.flags());
+        o.solidity(o.solidity() & ~4);
+        o.savedBehaviour(o.behaviour());
+        o.savedCounters(o.counters());
+        o.savedBehaviourReturn(o.behaviourReturn());
+        o.savedAnimation(o.animation());
+        o.savedAnimationCounters(o.animationCounters());
+        o.savedAnimationReturn(o.animationReturn());
+        o.counters(0);
+        o.animationCounters(0);
+        o.timer(0x7fff);
         int a2 = a4 + (short) m.read16(a4);
         a4 += 2;
-        if ((short) m.read16(S + 0x28) >= 0) {
+        if ((short) m.stix.pvx() >= 0) {
             a2 += 2;
             a4 += 2;
         }
         a2 += (short) m.read16(a2);
-        m.write32(o + 0x10, a2);
+        o.behaviour(a2);
         a4 += (short) m.read16(a4);
-        m.write32(o + 0xc, a4);
-        m.write16(o + 0x4e, 0);
-        m.write16(o + 0x4c, 0);
-        m.write16(o + 0x34, 0);
-        m.write16(o + 0x32, 0);
+        o.animation(a4);
+        o.step(0);
+        o.loop(0);
+        o.animationTimer(0);
+        o.animationLoop(0);
     }
 
     // ------------------------------------------------------------------ 0xC574

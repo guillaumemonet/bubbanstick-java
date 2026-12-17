@@ -33,21 +33,21 @@ final class HeroSprite {
     static void run(M68k c) {
         GameMemory m = c.mem;
         // the VBL wait at the start ($826C) is not part of the logic
-        int frame = m.read16(HERO + 0x50);
+        int frame = m.bubba.frame();
         int a0 = 0x1c174;
         int a1 = m.read32(0x8442);
-        int d0 = (m.read16(HERO + 2) + 0x91 - m.read16(0x108ca)) & 0xffff;
+        int d0 = (m.bubba.px() + 0x91 - m.camera.px()) & 0xffff;
         int d1 = 0xc0;
-        if (m.read8(0x10abc) != 0 || (m.read8(HERO + 0x70) & 2) != 0) {
-            d0 = (d0 - m.read16(0x1090a)) & 0xffff;
+        if (m.read8(0x10abc) != 0 || (m.bubba.sides() & 2) != 0) {
+            d0 = (d0 - m.cameraLimits.shakeX()) & 0xffff;
             d1 = (d1 + m.read16(0x1090e)) & 0xffff;
         }
         a0 += (short) m.read16(a0 + 2 + ((2 * frame) & 0xffff));
         int dx = m.read16(a0), dy = m.read16(a0 + 2), dxFlipped = m.read16(a0 + 4);
         a0 += 6;
         d1 = (d1 + dy) & 0xffff;
-        m.write16(HERO + 0x76, -dy);
-        int facing = m.read8(HERO + 0x55);
+        m.bubba.wordAt(0x76, -dy);
+        int facing = m.bubba.facingLeft();
         boolean left = (facing & 0x80) != 0;
         d0 = (d0 + (left ? dxFlipped : dx)) & 0xffff;
         // SPRxPOS / SPRxCTL: VSTART low bits, HSTART >> 1, then VSTART bit 8 and HSTART bit 0
@@ -83,7 +83,7 @@ final class HeroSprite {
         m.write16(0x841c, cols);
         int a5 = 0x841e, a2 = 0x83ec, a4 = CTL;
         int blocks = (((2 * cols + 1) & 0xffff)) + 1;
-        m.write8(HERO + 0x54, facing);
+        m.bubba.lastFacing(facing);
         while (true) {
             // column header: y offset, data pointer, height
             m.write32(a5, a1);

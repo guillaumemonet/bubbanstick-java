@@ -1,5 +1,7 @@
 package bubba.game;
 
+import bubba.world.Actor;
+
 import static bubba.game.Regs.*;
 
 import bubba.cpu.GameMemory;
@@ -27,8 +29,8 @@ final class ObjectLoop {
 
     static void register(Map<Integer, Ports.Port> ports) {
         ports.put(0xdee0, ObjectLoop::update);
-        ports.put(0xdc90, c -> destroyLater(c.mem, c.a[5]));
-        ports.put(0xfb58, c -> effect(c.mem, c.a[5], c.d[0]));
+        ports.put(0xdc90, c -> destroyLater(c.mem, c.mem.actor(c.a[5])));
+        ports.put(0xfb58, c -> effect(c.mem, c.mem.actor(c.a[5]), c.d[0]));
         ports.put(0xfdba, ObjectLoop::particles);
     }
 
@@ -37,39 +39,37 @@ final class ObjectLoop {
         GameMemory m = c.mem;
         int n = m.read16(0x17514);
         for (int i = 0; i < n; i++) {
-            int o = m.read32(0x17516 + 4 * i);
-            if (m.read16(o + 0x3a) != 0) {
-                m.write16(o + 0x3a, m.read16(o + 0x3a) - 1);
+            Actor o = m.actor(m.read32(0x17516 + 4 * i));
+            if (o.timer() != 0) {
+                o.timer(o.timer() - 1);
             }
-            if (m.read32(o + 0x10) != 0) {
-                int e = 0xdf2c + m.read8(o + 0x1f);
-                c.a[5] = o;
-                c.d[0] = m.read8(o + 0x1f);
-                Calls.call(c, e + 2 + (short) m.read16(e + 2)); // the "bra.w" of the table
+            if (o.behaviour() != 0) {
+                int e = 0xdf2c + o.engine();
+                BehaviourPort.engine(c, o, e + 2 + (short) m.read16(e + 2)); // the "bra.w" of the table
             }
-            m.write16(o + 0x86, m.read16(o + 2) - m.read16(0x10912));
-            m.write16(o + 0x88, m.read16(o + 6) - m.read16(0x10916));
-            m.write8(o + 0x8b, m.read8(o + 0x8b) + 2);
+            o.dx(o.px() - m.bubba.px());
+            o.dy(o.py() - m.bubba.py());
+            o.phase(o.phase() + 2);
             AnimPort.run(c, o);
         }
     }
 
     /** 0xDC90. */
-    static void destroyLater(GameMemory m, int o) {
+    static void destroyLater(GameMemory m, Actor o) {
         int n = (short) m.read16(0x17782);
         for (int i = 0; i < n; i++) {
-            if (m.read32(0x17784 + 4 * i) == o) {
+            if (m.read32(0x17784 + 4 * i) == o.address) {
                 return;
             }
         }
         m.write16(0x17782, n + 1);
-        m.write32(0x17784 + 4 * (n & 0xffff), o);
+        m.write32(0x17784 + 4 * (n & 0xffff), o.address);
     }
 
     // ------------------------------------------------------------------ 0xFB58
 
     /** 0xFB58: effect (particles) of the given type at the object o's position. */
-    static void effect(GameMemory m, int o, int type) {
+    static void effect(GameMemory m, Actor o, int type) {
         int a0 = 0x111a6 + 2 * (type & 0xffff);
         a0 += (short) m.read16(a0);
         int count = (short) m.read16(a0);
@@ -89,7 +89,7 @@ final class ObjectLoop {
                 } while ((short) m.read16(p) > 0);
             }
             m.write32(PARTICLES + 2 + 4 * listCount, p);
-            int x = m.read16(o + 2), y = m.read16(o + 6);
+            int x = o.px(), y = o.py();
             int a = p;
             m.write16(a, 3);
             a += 2;
@@ -149,7 +149,7 @@ final class ObjectLoop {
     }
 
     /** 0xFC2E: |count| particles (+ a random number), the same definition with random parts. */
-    private static void randomBurst(GameMemory m, int o, int a6, int count) {
+    private static void randomBurst(GameMemory m, Actor o, int a6, int count) {
         int d0 = m.read32(0x10894), d1 = m.read32(0x10898);
         int d7 = -count;
         int d4 = m.read16(a6);
@@ -203,7 +203,7 @@ final class ObjectLoop {
                 d4 &= d0;
                 x += d4;
             }
-            x = (x + m.read16(o + 2)) & 0xffff;
+            x = (x + o.px()) & 0xffff;
             int y = m.read16(a6);
             d4 = m.read16(a6 + 2);
             a6 += 4;
@@ -214,7 +214,7 @@ final class ObjectLoop {
                 d4 &= d0;
                 y += d4;
             }
-            y = (y + m.read16(o + 6)) & 0xffff;
+            y = (y + o.py()) & 0xffff;
             int a1 = a6 + (short) m.read16(a6);
             a6 += 2;
             d6 = (short) m.read16(a1);
@@ -320,9 +320,7 @@ final class ObjectLoop {
             int base = m.read32(PARTICLES + 2 + 4 * i);
             int cb = m.read32(base + 2);
             if (cb != 0) {
-                c.a[0] = base;
-                c.a[5] = base + 6;
-                Calls.call(c, cb);
+                Calls.particle(c, cb, base);
             }
             // animation: +6 pointer, +$A timer, +$C loops, +$E start, +$12 frame*4
             int anim = m.read32(base + 6);

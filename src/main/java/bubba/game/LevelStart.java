@@ -66,16 +66,16 @@ final class LevelStart {
         m.write32(0x1113e, m.read32(0x6c24));
         m.write8(0x10a66, 0);
         a[0] = 0x1114a;
-        m.write32(a[0], m.read32(0x108fa));
-        m.write32(a[0] + 4, m.read32(0x10902));
+        m.write32(a[0], m.cameraLimits.minX());
+        m.write32(a[0] + 4, m.cameraLimits.maxX());
         a[0] += 8;
         m.write32(0x108ea, 0x7bc8);
         clearAnims(c);
         a[0] = 0x10b18 + (short) m.read16(0x10b18);
         Calls.call(c, a[0]); // the level's start routine
         m.write32(0x42a2, m.read32(0x6c5e));
-        m.write32(0x108ca, 0);
-        m.write32(0x10912, 0x900000);
+        m.camera.x(0);
+        m.bubba.x(0x900000);
         Respawn.checkPoint(c); // 0xCAEA
         m.write16(0x108c2, 0);
         m.write16(0x108c4, 0);
@@ -90,7 +90,7 @@ final class LevelStart {
         m.write32(0x5a6e, 0);
         // 0x6CB8: Bubba standing (0xA652) or jumping for joy (0xB96E), then the epilogue 0x9FD8
         int sub = m.read8(0x108e7) == 0 ? HeroHandlers.standing(c) : HeroHandlers.levelEndStart(c);
-        HeroStates.epilogue(m, HeroHandlers.HERO, HeroHandlers.STATE, sub);
+        HeroStates.epilogue(m, HeroHandlers.STATE, sub);
     }
 
     /** 0xC666: block animation queue cleared (the count at $C750, then 20 entries of $16 bytes). */

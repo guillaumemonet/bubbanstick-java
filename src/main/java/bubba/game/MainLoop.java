@@ -17,11 +17,11 @@ public final class MainLoop {
         GameMemory m = c.mem;
         m.write8(0x827c, 0);
         m.write16(0x10b0a, m.read16(0x10b0a) + 1);
-        m.write32(0xcae6, m.read32(0x108ca));
+        m.write32(0xcae6, m.camera.x());
         shuffleRandom(m);
         m.write32(0xcae2, m.read32(0xcada));
-        m.write32(0xcada, m.read32(0x10912));
-        m.write32(0xcade, m.read32(0x10916));
+        m.write32(0xcada, m.bubba.x());
+        m.write32(0xcade, m.bubba.y());
         if (m.read8(0x10abc) != 0) { // level over: a countdown
             int t = (short) (m.read16(0x10ac4) - 1);
             m.write16(0x10ac4, t);
@@ -122,7 +122,7 @@ public final class MainLoop {
         BlockAnims.run(c);           // 0xC6B4
         ObjectLoop.update(c);        // 0xDEE0
         int flags = 0x1750b;
-        if (m.read8(0x10966) == 0) {
+        if (m.bubba.holdsStix() == 0) {
             m.write8(flags, m.read8(flags) & 0xf9);
             StixPort.run(c);         // 0xBEA8
         } else {
@@ -134,22 +134,22 @@ public final class MainLoop {
             m.write8(flags, m.read8(flags) & ~1);
         }
         SolidObjects.run(c);         // 0xF9A2
-        if (m.read8(0x10966) != 0) {
+        if (m.bubba.holdsStix() != 0) {
             m.write8(flags, m.read8(flags) & 0xfd);
         }
         HeroStates.frame(c);         // 0x9EFA
         HeroPhysics.move(c);         // 0xD042
         m.write16(0x61b62, (m.read8(0xcac8) & 4) != 0 ? 0 : 0x24); // chip hunk +$1B62 (copper list)
-        int h = HERO;
-        int state = m.read16(h + 0x66);
-        if ((state & 1) != 0 || m.read16(h + 2) != m.read16(h + 0x20)) {
-            m.write16(h + 0x68, state);
-            m.write8(h + 0x65, m.read8(h + 0x55));
-            m.write16(h + 0x6a, m.read16(h + 6));
+        bubba.world.Bubba h = m.bubba;
+        int state = h.contacts();
+        if ((state & 1) != 0 || h.px() != h.lastPx()) {
+            h.lastContacts(state);
+            h.wallFacing(h.facingLeft());
+            h.wallPy(h.py());
         }
-        if (m.read8(h + 0x6c) != 0 && m.read32(h + 0x28) == 0) {
-            m.write8(h + 0x57, 0);
-            HeroStates.epilogue(m, h, HeroHandlers.STATE, 0); // 0x9FD8, sub-state 0
+        if (h.walking() != 0 && h.vx() == 0) {
+            h.running(0);
+            HeroStates.epilogue(m, HeroHandlers.STATE, 0); // 0x9FD8, sub-state 0
         }
         HeroContacts.contacts(c);    // 0xF5F6
         CameraPorts.camera(c);       // 0x4A3A
@@ -169,5 +169,4 @@ public final class MainLoop {
         return true;
     }
 
-    private static final int HERO = 0x10910;
 }

@@ -1,5 +1,7 @@
 package bubba.scenes;
 
+import bubba.world.Actor;
+
 import bubba.cpu.GameMemory;
 import bubba.emu.GameEmulator;
 import bubba.engine.Game;
@@ -230,9 +232,9 @@ public final class LevelScene implements Scene {
 
     private void drawHero(Graphics2D g, int[] heroPal) {
         GameMemory m = emu.ram;
-        int h = GameEmulator.HERO;
-        heroSprites.draw(g, m.read16(h + 0x50), (short) m.read16(h + 2) - (emu.camX() - SCREEN_DX),
-                (short) m.read16(h + 6) - emu.camY(), (byte) m.read8(h + 0x55) < 0, heroPal);
+        bubba.world.Bubba h = m.bubba;
+        heroSprites.draw(g, h.frame(), (short) h.px() - (emu.camX() - SCREEN_DX),
+                (short) h.py() - emu.camY(), (byte) h.facingLeft() < 0, heroPal);
     }
 
     /**
@@ -282,15 +284,15 @@ public final class LevelScene implements Scene {
     private void drawObjects(Graphics2D g, GameMemory m, int list, int cx, int cy) {
         int n = m.read16(list);
         for (int i = 0; i < n && i < 64; i++) {
-            int o = m.read32(list + 2 + 4 * i);
-            if (o == 0) {
+            Actor o = m.actor(m.read32(list + 2 + 4 * i));
+            if (!o.exists()) {
                 continue;
             }
-            int id = (short) m.read16(o + 0x0a) + (short) m.read16(o + 0xa0);
+            int id = (short) o.sprite() + (short) o.spriteBase();
             if (id != (short) id) {
                 continue; // bvs: overflow, not drawn
             }
-            sprites.draw(g, id, (short) m.read16(o + 2) - cx, (short) m.read16(o + 6) - cy);
+            sprites.draw(g, id, (short) o.px() - cx, (short) o.py() - cy);
         }
     }
 
@@ -308,31 +310,30 @@ public final class LevelScene implements Scene {
 
     /** Stix (structure $10988, code 0x8514): drawn unless +$9C < 0 or $10966 set. */
     private void drawStix(Graphics2D g, GameMemory m, int cx, int cy) {
-        int s = GameEmulator.STIX;
-        if ((short) m.read16(s + 0x9c) < 0 || m.read8(0x10966) != 0) {
+        if ((short) m.stix.phaseState() < 0 || m.bubba.holdsStix() != 0) {
             return;
         }
-        int w = (2 * m.read16(s + 0x0a)) & 0x7fff; // 4 * +$0A bytes: always a first word
-        sprites.drawWord(g, w, (short) m.read16(s + 2) - cx, (short) m.read16(s + 6) - cy);
+        int w = (2 * m.stix.direction()) & 0x7fff; // 4 * +$0A bytes: always a first word
+        sprites.drawWord(g, w, (short) m.stix.px() - cx, (short) m.stix.py() - cy);
     }
 
     private void drawDebug(Graphics2D g, GameMemory m, int cx, int cy) {
         g.setFont(g.getFont().deriveFont(8f));
         int n = m.read16(0x17514);
         for (int i = 0; i < n; i++) {
-            int o = m.read32(0x17516 + 4 * i);
-            int x = (short) m.read16(o + 2) - cx, y = (short) m.read16(o + 6) - cy;
+            Actor o = m.actor(m.read32(0x17516 + 4 * i));
+            int x = (short) o.px() - cx, y = (short) o.py() - cy;
             g.setColor(Color.YELLOW);
-            g.drawRect(x + (short) m.read16(o + 0x14), y + (short) m.read16(o + 0x16),
-                    Math.max(1, (short) m.read16(o + 0x18)), Math.max(1, (short) m.read16(o + 0x1a)));
+            g.drawRect(x + (short) o.boxX(), y + (short) o.boxY(),
+                    Math.max(1, (short) o.boxWidth()), Math.max(1, (short) o.boxHeight()));
             g.setColor(Color.WHITE);
-            g.drawString(String.valueOf(m.read16(o + 0x5c) + 1), x, y - 2);
+            g.drawString(String.valueOf(o.type() + 1), x, y - 2);
         }
-        int h = GameEmulator.HERO;
-        int hx = (short) m.read16(h + 2) - cx, hy = (short) m.read16(h + 6) - cy;
+        bubba.world.Bubba h = m.bubba;
+        int hx = (short) h.px() - cx, hy = (short) h.py() - cy;
         g.setColor(Color.CYAN);
-        g.drawRect(hx + (short) m.read16(h + 0x14), hy + (short) m.read16(h + 0x16),
-                (short) m.read16(h + 0x18), (short) m.read16(h + 0x1a));
-        g.drawString(String.format("etat %d image %d  objets %d", m.read16(0xbda4), m.read16(h + 0x50), n), 2, 10);
+        g.drawRect(hx + (short) h.boxX(), hy + (short) h.boxY(),
+                (short) h.boxWidth(), (short) h.boxHeight());
+        g.drawString(String.format("etat %d image %d  objets %d", m.read16(0xbda4), h.frame(), n), 2, 10);
     }
 }

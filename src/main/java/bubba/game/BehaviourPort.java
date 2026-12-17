@@ -1,5 +1,7 @@
 package bubba.game;
 
+import bubba.world.Actor;
+
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 
@@ -24,28 +26,37 @@ final class BehaviourPort {
     }
 
     static void engine0(M68k c) {
-        run(c, 0xe39a);
+        run(c, c.mem.actor(c.a[5]), 0xe39a);
     }
 
     static void engine4(M68k c) {
-        run(c, 0xe2f2);
+        run(c, c.mem.actor(c.a[5]), 0xe2f2);
     }
 
     static void engine8(M68k c) {
-        run(c, 0xe442);
+        run(c, c.mem.actor(c.a[5]), 0xe442);
     }
 
     /** 0xF00C: big objects' interpreter (table 0xEF64), called by 0xF04E. */
-    static void engineBig(M68k c) {
-        run(c, 0xef64);
+    static void engineBig(M68k c, Actor o) {
+        run(c, o, 0xef64);
     }
 
-    private static void run(M68k c, int table) {
+    /** The behaviour script of o for one frame, by the engine routine of its type (table 0xDF2C). */
+    static void engine(M68k c, Actor o, int routine) {
+        switch (routine) {
+            case 0xe6ec -> run(c, o, 0xe39a);
+            case 0xe4ea -> run(c, o, 0xe2f2);
+            case 0xeaae -> run(c, o, 0xe442);
+            default -> throw new IllegalStateException(String.format("behaviour engine $%X of %s", routine, o));
+        }
+    }
+
+    private static void run(M68k c, Actor o, int table) {
         GameMemory m = c.mem;
-        int o = c.a[5];
-        m.write32(o + 0x20, m.read32(o + 0x02));
-        m.write32(o + 0x24, m.read32(o + 0x06));
-        int a4 = m.read32(o + 0x10);
+        o.lastX(o.x());
+        o.lastY(o.y());
+        int a4 = o.behaviour();
         for (int guard = 0; guard < 10000; guard++) {
             int op = (short) m.read16(a4);
             a4 += 2;
@@ -64,23 +75,23 @@ final class BehaviourPort {
     }
 
     /** 0xE504. */
-    private static int endFrame(GameMemory m, int o, int a4) {
-        m.write32(o + 0x28, m.read32(o + 0x02) - m.read32(o + 0x20));
-        m.write32(o + 0x2c, m.read32(o + 0x06) - m.read32(o + 0x24));
-        m.write32(o + 0x10, a4);
+    private static int endFrame(GameMemory m, Actor o, int a4) {
+        o.vx(o.x() - o.lastX());
+        o.vy(o.y() - o.lastY());
+        o.behaviour(a4);
         return Integer.MIN_VALUE;
     }
 
-    private static int branch(GameMemory m, int o, int a4, boolean jump) {
+    private static int branch(GameMemory m, Actor o, int a4, boolean jump) {
         if (jump) {
-            m.write16(o + 0x4e, 0);
+            o.step(0);
             return a4 + (short) m.read16(a4);
         }
         return a4 + 2;
     }
 
     /** One opcode; returns the next script pointer, or MIN_VALUE when the frame ended. */
-    private static int handle(M68k c, GameMemory m, int o, int table, int h, int a4) {
+    private static int handle(M68k c, GameMemory m, Actor o, int table, int h, int a4) {
         switch (h) {
             case 0xe6f4 -> { // destroy (0xDC90), end of frame
                 ObjectLoop.destroyLater(m, o);
@@ -88,64 +99,57 @@ final class BehaviourPort {
             }
             case 0xf014 -> { // big objects: jump, flag $DC8E, end of frame
                 a4 += (short) m.read16(a4);
-                m.write16(o + 0x4e, 0);
-                m.write16(o + 0x4c, 0);
+                o.step(0);
+                o.loop(0);
                 m.write8(0xdc8e, 0xff);
                 return endFrame(m, o, a4);
             }
             case 0xf028 -> { // big objects: move n, dx, dy (words)
                 int n = m.read16(a4), dx = m.read16(a4 + 2), dy = m.read16(a4 + 4);
                 a4 += 6;
-                m.write16(o + 0x02, m.read16(o + 0x02) + dx);
-                m.write16(o + 0x06, m.read16(o + 0x06) + dy);
+                o.px(o.px() + dx);
+                o.py(o.py() + dy);
                 return count(m, o, a4, n, 8);
             }
             case 0xe6fc -> { // +$44 = word of data
                 int d0 = (short) m.read16(a4);
                 a4 += 2;
-                m.write16(o + 0x44, m.read16(a4 - 2 + d0));
+                o.var(m.peek16(a4 - 2 + d0));
                 return a4;
             }
             case 0xe708 -> { // move n, dx, dy (words)
                 int n = m.read16(a4), dx = m.read16(a4 + 2), dy = m.read16(a4 + 4);
                 a4 += 6;
-                m.write16(o + 0x02, m.read16(o + 0x02) + dx);
-                m.write16(o + 0x06, m.read16(o + 0x06) + dy);
+                o.px(o.px() + dx);
+                o.py(o.py() + dy);
                 return count(m, o, a4, n, 8);
             }
             case 0xe72e -> { // loop n
                 int n = m.read16(a4);
                 a4 += 2;
-                int t = (m.read16(o + 0x4c) + 1) & 0xffff;
-                m.write16(o + 0x4c, t);
+                int t = (o.loop() + 1) & 0xffff;
+                o.loop(t);
                 if (n == t) {
-                    m.write16(o + 0x4c, 0);
+                    o.loop(0);
                     return a4 + 2;
                 }
                 return a4 + (short) m.read16(a4);
             }
             case 0xe74a -> { // jump
-                m.write16(o + 0x4e, 0);
+                o.step(0);
                 return a4 + (short) m.read16(a4);
             }
             case 0xe754 -> { // native routine
                 int d0 = (short) m.read16(a4);
                 a4 += 2;
-                c.d[0] = (c.d[0] & 0xffff0000) | (d0 & 0xffff);
-                c.d[1] = (c.d[1] & 0xffff0000) | (op(m, a4 - 4) & 0xffff);
-                c.a[3] = table;
-                c.a[4] = a4;
-                c.a[5] = o;
-                Calls.call(c, a4 - 2 + d0);
-                c.a[5] = o;
-                return c.a[4];
+                return Calls.script(c, a4 - 2 + d0, o, a4);
             }
             case 0xe75e -> { // call
-                m.write32(o + 0x50, a4 + 2);
+                o.behaviourReturn(a4 + 2);
                 return a4 + (short) m.read16(a4);
             }
             case 0xe76c -> { // return
-                return m.read32(o + 0x50);
+                return o.behaviourReturn();
             }
             case 0xe774 -> { // sound
                 Sound.play(m, m.read16(a4), m.read16(a4 + 2), o);
@@ -159,24 +163,23 @@ final class BehaviourPort {
                 int d0 = (short) m.read16(a4);
                 int v = m.read16(a4 + 2);
                 a4 += 4;
-                m.write16(a4 - 4 + d0, v);
+                m.poke16(a4 - 4 + d0, v);
                 return a4;
             }
             case 0xe796 -> { // set animation script
-                m.write32(o + 0x0c, a4 + (short) m.read16(a4));
-                m.write16(o + 0x34, 0);
-                m.write16(o + 0x32, 0);
+                o.animation(a4 + (short) m.read16(a4));
+                o.animationTimer(0);
+                o.animationLoop(0);
                 return a4 + 2;
             }
             case 0xe7aa -> { // object word = v
                 int d1 = (short) m.read16(a4);
-                m.write16(o + d1, m.read16(a4 + 2));
+                o.wordAt(d1, m.read16(a4 + 2));
                 return a4 + 4;
             }
             case 0xe7b4, 0xea34, 0xea50 -> { // create an object
                 int type = m.read16(a4);
                 a4 += 2;
-                c.a[3] = table;
                 AnimPort.spawn(c, m, o, h == 0xe7b4 ? 0x34 : h == 0xea34 ? 0x98 : 0x9c, type, a4);
                 return a4;
             }
@@ -188,7 +191,7 @@ final class BehaviourPort {
                 int d0 = (short) m.read16(a4);
                 int d1 = (short) m.read16(a4 + 2);
                 a4 += 4;
-                int v = (short) m.read16(o + d0);
+                int v = (short) o.wordAt(d0);
                 boolean j = switch (h) {
                     case 0xe7d0 -> d1 == v;
                     case 0xe7ea -> d1 != v;
@@ -201,40 +204,40 @@ final class BehaviourPort {
                 int n = m.read16(a4);
                 int dx = m.read32(a4 + 2), dy = m.read32(a4 + 6);
                 a4 += 10;
-                m.write32(o + 0x02, m.read32(o + 0x02) + dx);
-                m.write32(o + 0x06, m.read32(o + 0x06) + dy);
+                o.x(o.x() + dx);
+                o.y(o.y() + dy);
                 return count(m, o, a4, n, 12);
             }
             case 0xe860 -> { // velocity
-                m.write32(o + 0x28, m.read32(a4));
-                m.write32(o + 0x2c, m.read32(a4 + 4));
+                o.vx(m.read32(a4));
+                o.vy(m.read32(a4 + 4));
                 return a4 + 8;
             }
             case 0xe86c -> { // velocity limits
                 int x = m.read32(a4), y = m.read32(a4 + 4);
-                m.write32(o + 0x90, x);
-                m.write32(o + 0x8c, -x);
-                m.write32(o + 0x98, y);
-                m.write32(o + 0x94, -y);
+                o.maxVx(x);
+                o.minVx(-x);
+                o.maxVy(y);
+                o.minVy(-y);
                 return a4 + 8;
             }
             case 0xe888, 0xe8fa -> { // accelerate (+ move)
                 int n = m.read16(a4);
-                int vx = clamp(m, o, ((short) m.read16(a4 + 2) << 8) + m.read32(o + 0x28), 0x8c, 0x90);
-                int vy = clamp(m, o, ((short) m.read16(a4 + 4) << 8) + m.read32(o + 0x2c), 0x94, 0x98);
+                int vx = clamp(m, o, ((short) m.read16(a4 + 2) << 8) + o.vx(), 0x8c, 0x90);
+                int vy = clamp(m, o, ((short) m.read16(a4 + 4) << 8) + o.vy(), 0x94, 0x98);
                 a4 += 6;
-                int t = (m.read16(o + 0x4e) + 1) & 0xffff;
-                m.write16(o + 0x4e, t);
+                int t = (o.step() + 1) & 0xffff;
+                o.step(t);
                 if (h == 0xe8fa) {
-                    m.write32(o + 0x28, vx);
-                    m.write32(o + 0x2c, vy);
-                    m.write16(o + 0x4e, 0);
+                    o.vx(vx);
+                    o.vy(vy);
+                    o.step(0);
                     return a4;
                 }
-                m.write32(o + 0x02, m.read32(o + 0x02) + vx);
-                m.write32(o + 0x06, m.read32(o + 0x06) + vy);
+                o.x(o.x() + vx);
+                o.y(o.y() + vy);
                 if (n == t) {
-                    m.write16(o + 0x4e, 0);
+                    o.step(0);
                     return endFrame(m, o, a4);
                 }
                 return endFrame(m, o, a4 - 8);
@@ -243,7 +246,7 @@ final class BehaviourPort {
                 int d0 = m.read8(a4);
                 int d1 = (byte) m.read8(a4 + 1);
                 a4 += 2;
-                int v = (byte) m.read8(o + d0);
+                int v = (byte) o.byteAt(d0);
                 boolean j = switch (h) {
                     case 0xe90a -> d1 == v;
                     case 0xe926 -> d1 != v;
@@ -256,36 +259,36 @@ final class BehaviourPort {
                 int d1 = (short) m.read16(a4);
                 int d0 = m.read16(a4 + 2);
                 a4 += 4;
-                m.write8(a4 - 4 + d1, d0);
+                m.poke8(a4 - 4 + d1, d0);
                 return a4;
             }
             case 0xe986 -> { // +$44 = byte of data
                 int d0 = (short) m.read16(a4);
                 a4 += 2;
-                m.write8(o + 0x44, m.read8(a4 - 2 + d0));
+                o.varByte(m.peek8(a4 - 2 + d0));
                 return a4;
             }
             case 0xe992 -> { // object byte = v
-                m.write8(o + m.read8(a4), m.read8(a4 + 1));
+                o.byteAt(m.read8(a4), m.read8(a4 + 1));
                 return a4 + 2;
             }
             case 0xe99e -> { // move by velocity n frames
                 int n = m.read16(a4);
                 a4 += 2;
-                m.write32(o + 0x02, m.read32(o + 0x02) + m.read32(o + 0x28));
-                m.write32(o + 0x06, m.read32(o + 0x06) + m.read32(o + 0x2c));
+                o.x(o.x() + o.vx());
+                o.y(o.y() + o.vy());
                 return count(m, o, a4, n, 4);
             }
             case 0xe9c6 -> {
-                m.write32(o + 0x28, m.read32(a4));
+                o.vx(m.read32(a4));
                 return a4 + 4;
             }
             case 0xe9ce -> {
-                m.write32(o + 0x2c, m.read32(a4));
+                o.vy(m.read32(a4));
                 return a4 + 4;
             }
             case 0xe9d6 -> { // stop the animation
-                m.write32(o + 0x0c, 0);
+                o.animation(0);
                 return a4;
             }
             case 0xe9de -> { // end of the behaviour
@@ -302,21 +305,19 @@ final class BehaviourPort {
                 int dx = ((byte) m.read8(a4 + 2) << 16) | (m.read8(a4 + 3) << 8);
                 int dy = ((byte) m.read8(a4 + 4) << 16) | (m.read8(a4 + 5) << 8);
                 a4 += 6;
-                m.write32(o + 0x02, m.read32(o + 0x02) + dx);
-                m.write32(o + 0x06, m.read32(o + 0x06) + dy);
+                o.x(o.x() + dx);
+                o.y(o.y() + dy);
                 return count(m, o, a4, n, 8);
             }
             case 0xea84 -> { // move n, dx, dy (bytes)
                 int n = m.read16(a4);
                 int dx = (byte) m.read8(a4 + 2), dy = (byte) m.read8(a4 + 3);
                 a4 += 4;
-                m.write16(o + 0x02, m.read16(o + 0x02) + dx);
-                m.write16(o + 0x06, m.read16(o + 0x06) + dy);
+                o.px(o.px() + dx);
+                o.py(o.py() + dy);
                 return count(m, o, a4, n, 6);
             }
             case 0xeab6 -> { // engine 8 (and engine 0 $AC): physics step
-                c.a[3] = table;
-                c.a[5] = o;
                 int next = ObjectPhysics.step(c, o, a4);
                 return endFrame(m, o, next);
             }
@@ -330,8 +331,7 @@ final class BehaviourPort {
                 return collisionMove(c, m, o, a4, 0x17cd8, true);
             }
             case 0xe292 -> { // zone +$54 entered once (bit 7 of its first byte): script +$50 / +$36, end
-                int a0 = m.read32(o + 0x54);
-                c.a[0] = a0;
+                int a0 = o.record();
                 boolean go = (m.read8(a0 + 6) & 0x40) != 0;
                 if (!go) {
                     int v = m.read8(a0);
@@ -339,15 +339,14 @@ final class BehaviourPort {
                     go = (v & 0x80) == 0;
                 }
                 if (go) {
-                    c.a[4] = m.read32(o + 0x50);
-                    m.write32(o + 0xc, m.read32(o + 0x36));
+                    o.animation(o.animationReturn());
                 }
                 return Integer.MIN_VALUE; // the original ends the frame with RTS (+$10 kept)
             }
             default -> { // not ported yet: original fragment until it is back at the dispatcher
                 c.a[3] = table;
                 c.a[4] = a4;
-                c.a[5] = o;
+                c.a[5] = o.address;
                 c.d[1] = (c.d[1] & 0xffff0000) | (op(m, a4 - 2) & 0xffff);
                 int sp = c.a[7];
                 int stop = c.runFragment(h, new int[]{DISPATCH, END}, sp, 5_000_000);
@@ -357,7 +356,7 @@ final class BehaviourPort {
                     c.a[7] = sp;
                     return Integer.MIN_VALUE;
                 }
-                c.a[5] = o;
+                c.a[5] = o.address;
                 if (stop == END) {
                     return endFrame(m, o, c.a[4]);
                 }
@@ -373,26 +372,26 @@ final class BehaviourPort {
      * $FF / 1 (the position is snapped to the block edge and that velocity cleared). Ends the
      * frame itself (0xE51C: script pointer stored, velocity kept).
      */
-    private static int collisionMove(M68k c, GameMemory m, int o, int a4, int ops, boolean bytes) {
-        m.write8(o + 0x64, 0);
-        m.write16(o + 0x9e, 0);
+    private static int collisionMove(M68k c, GameMemory m, Actor o, int a4, int ops, boolean bytes) {
+        o.landed(0);
+        o.mapHits(0);
         boolean setVel = (short) m.read16(ops) >= 0;
         if (setVel) {
-            m.write32(o + 0x2c, m.read16(ops + 4) << 16);
+            o.vy(m.read16(ops + 4) << 16);
         }
         // vertical
-        int y = m.read32(o + 0x06) + m.read32(o + 0x2c);
+        int y = o.y() + o.vy();
         int yi = (short) (y >> 16);
-        int f = probe(c, (short) m.read16(o + 0x02), yi);
-        int dy = (short) m.read16(o + 0x16), h = (short) m.read16(o + 0x1a);
+        int f = probe(m, o, (short) o.px(), yi);
+        int dy = (short) o.boxY(), h = (short) o.boxHeight();
         boolean land = false, stopped = false;
-        if ((f & 2) != 0 && (short) m.read16(o + 0x2c) >= 0
-                && (short) ((yi + dy + h - 1) & 15) <= (short) m.read16(o + 0x2c)) {
+        if ((f & 2) != 0 && (short) o.pvy() >= 0
+                && (short) ((yi + dy + h - 1) & 15) <= (short) o.pvy()) {
             land = true;
         } else if ((f & 0x18) != 0 || (f & 0x21) != 0) {
-            if ((short) m.read16(o + 0x2c) < 0) {
+            if ((short) o.pvy() < 0) {
                 yi = (short) (((yi + dy + 16) & 0xfff0) - dy);
-                m.write8(o + 0x9f, 0xff);
+                o.floorHit(0xff);
                 stopped = true;
             } else {
                 land = true;
@@ -400,88 +399,85 @@ final class BehaviourPort {
         }
         if (land) {
             yi = (short) ((((yi + dy + h - 16) | 15) - dy - h) + 1);
-            m.write8(o + 0x64, 0xff);
-            m.write8(o + 0x9f, 1);
+            o.landed(0xff);
+            o.floorHit(1);
             stopped = true;
         }
         if (stopped) {
-            m.write32(o + 0x2c, 0);
-            m.write32(o + 0x06, (yi & 0xffff) << 16);
+            o.vy(0);
+            o.y((yi & 0xffff) << 16);
         } else {
-            m.write32(o + 0x06, y);
+            o.y(y);
         }
         // horizontal
         if (setVel) {
-            m.write32(o + 0x28, m.read16(ops + 2) << 16);
+            o.vx(m.read16(ops + 2) << 16);
         }
-        int x = m.read32(o + 0x02) + m.read32(o + 0x28) + m.read32(o + 0x40) + m.read32(o + 0x3c);
+        int x = o.x() + o.vx() + o.carryX() + o.pushX();
         int xi = (short) (x >> 16);
-        m.write8(o + 0x6b, 0);
-        m.write8(o + 0x6a, 0);
-        m.write32(o + 0x48, 0);
-        m.write32(o + 0x40, 0);
-        m.write32(o + 0x3c, 0);
-        f = probe(c, xi, (short) m.read16(o + 0x06));
+        o.carried(0);
+        o.bumped(0);
+        o.carrierRef(0);
+        o.carryX(0);
+        o.pushX(0);
+        f = probe(m, o, xi, (short) o.py());
         if ((f & 0x18) != 0 || (f & 0x21) != 0) {
-            int dx = (short) m.read16(o + 0x14), w = (short) m.read16(o + 0x18);
-            if ((short) m.read16(o + 0x28) < 0) {
+            int dx = (short) o.boxX(), w = (short) o.boxWidth();
+            if ((short) o.pvx() < 0) {
                 xi = (short) (((xi + dx + 16) & 0xfff0) - dx);
-                m.write8(o + 0x9e, 0xff);
+                o.wallHit(0xff);
             } else {
                 xi = (short) ((((xi + dx + w - 16) | 15) - dx - w) + 1);
-                m.write8(o + 0x9e, 1);
+                o.wallHit(1);
             }
-            m.write32(o + 0x28, 0);
-            m.write32(o + 0x02, (xi & 0xffff) << 16);
+            o.vx(0);
+            o.x((xi & 0xffff) << 16);
         } else {
-            m.write32(o + 0x02, x);
+            o.x(x);
         }
         // count (0xE6B4)
-        int t = (m.read16(o + 0x4e) + 1) & 0xffff;
-        m.write16(o + 0x4e, t);
+        int t = (o.step() + 1) & 0xffff;
+        o.step(t);
         int n = (short) m.read16(a4);
         int next = a4 + 2;
         if (n < 0) {
             if (-n == t) {
-                m.write16(o + 0x4e, 0);
+                o.step(0);
             } else {
                 next -= 4;
             }
         } else if (n == t) {
-            m.write16(o + 0x4e, 0);
+            o.step(0);
             next += bytes ? 2 : 4;
         } else {
             next -= 4;
         }
-        m.write32(o + 0x10, next);
+        o.behaviour(next);
         return Integer.MIN_VALUE;
     }
 
-    /** 0xF222 at (x, y) for the object in a5: attribute bits. */
-    private static int probe(M68k c, int x, int y) {
-        c.d[0] = x;
-        c.d[1] = y;
-        MapCollision.boxAttributes(c);
-        return c.d[0] & 0xffff;
+    /** 0xF222 at (x, y) for the object o: attribute bits. */
+    private static int probe(GameMemory m, Actor o, int x, int y) {
+        return MapCollision.boxAttributes(m, o, x, y);
     }
 
     /** Counted move: +$4E++, frame ends; at the count it is reset, else the opcode repeats. */
-    private static int count(GameMemory m, int o, int a4, int n, int size) {
-        int t = (m.read16(o + 0x4e) + 1) & 0xffff;
-        m.write16(o + 0x4e, t);
+    private static int count(GameMemory m, Actor o, int a4, int n, int size) {
+        int t = (o.step() + 1) & 0xffff;
+        o.step(t);
         if (n == t) {
-            m.write16(o + 0x4e, 0);
+            o.step(0);
             return endFrame(m, o, a4);
         }
         return endFrame(m, o, a4 - size);
     }
 
-    private static int clamp(GameMemory m, int o, int v, int min, int max) {
+    private static int clamp(GameMemory m, Actor o, int v, int min, int max) {
         if (v >= 0) {
-            int hi = m.read32(o + max);
+            int hi = o.longAt(max);
             return v > hi ? hi : v;
         }
-        int lo = m.read32(o + min);
+        int lo = o.longAt(min);
         return v < lo ? lo : v;
     }
 

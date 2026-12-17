@@ -1,5 +1,8 @@
 package bubba.game;
 
+import bubba.world.Actor;
+import bubba.world.Bubba;
+
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 
@@ -19,7 +22,6 @@ import java.util.Map;
  */
 final class HeroContacts {
 
-    static final int HERO = 0x10910;
     private static final int HURT_KIND = 0xf774, LIST = 0x176c0;
 
     private HeroContacts() {
@@ -31,7 +33,7 @@ final class HeroContacts {
             @Override
             public void run(M68k c) {
                 c.a[0] = 0x10aba;
-                int d6 = hurt(c.mem, c.a[5], c.d[6]);
+                int d6 = hurt(c.mem, c.d[6]);
                 if (d6 != NOT_HURT) {
                     c.d[6] = d6;
                     c.a[0] = 0xa04c;
@@ -57,59 +59,59 @@ final class HeroContacts {
             return; // the tail calls 0xD850, which returns at once in that case
         }
         m.write16(HURT_KIND, 0);
-        int h = HERO;
-        int x0 = (short) (w(m, h + 2) + w(m, h + 0x14));
-        int y0 = (short) (w(m, h + 6) + w(m, h + 0x16));
-        int x1 = (short) (x0 + w(m, h + 0x18));
-        int y1 = (short) (y0 + w(m, h + 0x1a));
+        Bubba h = m.bubba;
+        int x0 = (short) ((short) h.px() + (short) h.boxX());
+        int y0 = (short) ((short) h.py() + (short) h.boxY());
+        int x1 = (short) (x0 + (short) h.boxWidth());
+        int y1 = (short) (y0 + (short) h.boxHeight());
         int n = m.read16(LIST);
         for (int i = 0; i < n; i++) {
-            int o = m.read32(LIST + 2 + 4 * i);
-            int e = (short) (w(m, o + 2) + w(m, o + 0x14));
+            Actor o = m.actor(m.read32(LIST + 2 + 4 * i));
+            int e = (short) ((short) o.px() + (short) o.boxX());
             if (x1 < e) {
                 continue;
             }
-            e = (short) (e + w(m, o + 0x18));
+            e = (short) (e + (short) o.boxWidth());
             if (x0 > e) {
                 continue;
             }
-            e = (short) (w(m, o + 6) + w(m, o + 0x16));
+            e = (short) ((short) o.py() + (short) o.boxY());
             if (y1 < e) {
                 continue;
             }
-            e = (short) (e + w(m, o + 0x1a));
+            e = (short) (e + (short) o.boxHeight());
             if (y0 > e) {
                 continue;
             }
-            int f = m.read8(o + 0x83);
+            int f = o.solidity();
             if ((f & 0x08) != 0) {
                 collect(c, m, o);
             } else if ((f & 0x04) != 0) {
                 int kind = 0;
-                if (m.read8(0x1112f) != 0 && o == m.read32(0x11130) && m.read16(0xbda4) != 0x34) {
+                if (m.read8(0x1112f) != 0 && o.address == m.read32(0x11130) && m.read16(0xbda4) != 0x34) {
                     kind = -2;
-                } else if (m.read16(h + 0x3a) != 0) {
+                } else if (h.timer() != 0) {
                     continue;
-                } else if (m.read8(0x1112e) != 0 && o == m.read32(0x1112a)) {
+                } else if (m.read8(0x1112e) != 0 && o.address == m.read32(0x1112a)) {
                     kind = -1;
                 } else if (m.read16(HURT_KIND) != 0) {
                     continue;
                 } else {
                     kind = 2;
                 }
-                m.write8(o + 0x68, 0xff);
+                o.mark68(0xff);
                 m.write16(HURT_KIND, kind);
             }
         }
         int kind = m.read16(HURT_KIND);
         if (kind != 0) {
-            hurt(m, h, kind);
+            hurt(m, kind);
         }
     }
 
     /** 0xF66E: a bonus touched. */
-    private static void collect(M68k c, GameMemory m, int o) {
-        int kind = w(m, o + 0x5c);
+    private static void collect(M68k c, GameMemory m, Actor o) {
+        int kind = (short) o.type();
         if (kind <= 15) {
             int handler = m.read32(0xf6e2 + 4 * kind);
             int[] regs = c.saveRegisters();
@@ -147,8 +149,8 @@ final class HeroContacts {
                     sound(c, snd, pan);
                 }
                 case 0xf7a4 -> {
-                    m.write32(0x108ee, m.read32(o + 2));
-                    m.write32(0x108f2, m.read32(o + 6));
+                    m.write32(0x108ee, o.x());
+                    m.write32(0x108f2, o.y());
                     m.write16(0x10b14, m.read16(0x10a42));
                     m.write16(0x108f8, m.read16(0x10a54));
                     sound(c, snd, pan);
@@ -162,11 +164,11 @@ final class HeroContacts {
             }
             c.restoreRegisters(regs);
         }
-        addScore(m, m.read32(o + 0x58) + 0x14);
-        m.write32(o + 0x54, 0);
+        addScore(m, o.definition() + 0x14);
+        o.record(0);
         ObjectLoop.effect(m, o, 0x15);
         ObjectLoop.destroyLater(m, o);
-        c.a[5] = HERO;
+        c.a[5] = Bubba.ADDRESS;
     }
 
     // ------------------------------------------------------------------ 0xD850
@@ -178,7 +180,8 @@ final class HeroContacts {
      * 0xD850: Bubba (a5) hurt. kind (word): 0 wall, 2 object, 8 spikes under, $C / $E crushed,
      * -1 / -2 special objects. Returns the animation offset it leaves in d6, or {@link #NOT_HURT}.
      */
-    static int hurt(GameMemory m, int a5, int kind) {
+    static int hurt(GameMemory m, int kind) {
+        Bubba h = m.bubba;
         if (m.read8(0x10aba) != 0) {
             return NOT_HURT;
         }
@@ -192,7 +195,7 @@ final class HeroContacts {
             int d2 = random(m);
             int dir = direction((short) m.read16(0xd9c4), d2);
             m.write16(0xd9c4, dir);
-            Sound.play(m, (dir + 3) & 0xffff, 0, a5);
+            Sound.play(m, (dir + 3) & 0xffff, 0, h);
         }
         m.write16(0x10ac8, (m.read8(0x10899) & 0x80) != 0 ? 0x740 : 0x3a0);
         int state = m.read16(0xbda4);
@@ -200,32 +203,32 @@ final class HeroContacts {
             if (state == 0x14) {
                 d6 = 4;
             }
-            if ((state == 4 || state == 8 || state == 0x1a) && m.read16(a5 + 0x1a) == 0x20) {
+            if ((state == 4 || state == 8 || state == 0x1a) && h.boxHeight() == 0x20) {
                 d6 = 6;
             } else if (state == 0xc) {
                 d6 = 6;
             }
         }
-        m.write16(a5 + 0x4c, 0);
-        m.write16(a5 + 0x5a, 0x00ff);
-        m.write8(a5 + 0x6c, 0);
+        h.gestureCount(0);
+        h.fireHeld(0x00ff);
+        h.walking(0);
         int a0 = 0xbda6;
         boolean clearVy = true, clearX = true;
         if (d6 == -2) {
-            m.write16(a5 + 0x4e, m.read8(0x11138) != 0 ? 0 : 4);
+            h.subState(m.read8(0x11138) != 0 ? 0 : 4);
             d6 = 0x34;
-            m.write8(a5 + 0x1aa, 0xff);
+            m.write8(0x10aba, 0xff);
         } else if (state == 0x2e) {
             d6 = 0x30;
             clearVy = false;
         } else if (d6 >= 0) {
-            m.write16(a5 + 0x4e, m.read16(0xd9a4 + d6));
+            h.subState(m.read16(0xd9a4 + d6));
             m.write16(a0, m.read16(0xd9b4 + d6));
-            m.write16(a5 + 0x3a, 0x23);
+            h.timer(0x23);
             d6 = 0x12;
             clearX = false;
         } else {
-            m.write16(a0 + 0x12, m.read16(a5 + 0x28));
+            m.write16(a0 + 0x12, h.pvx());
             int b = (byte) m.read8(0x1112e);
             if (b >= 0) {
                 m.write8(a0 + 0x12, b - 2);
@@ -234,21 +237,21 @@ final class HeroContacts {
         }
         if (clearX) {
             if (clearVy) {
-                m.write32(a5 + 0x2c, 0);
-                m.write32(a5 + 0x5c, 0);
+                h.vy(0);
+                h.gravity(0);
             }
-            m.write32(a5 + 0x28, 0);
-            m.write16(a5 + 0x3a, 0x7fff);
-            m.write16(a5 + 0x16, 0xffc0);
-            m.write16(a5 + 0x1a, 0x40);
+            h.vx(0);
+            h.timer(0x7fff);
+            h.boxY(0xffc0);
+            h.boxHeight(0x40);
             if (d6 != 0x34) {
-                m.write16(a5 + 0x4e, 0);
+                h.subState(0);
             }
         }
         m.write16(a0 + 0x10, m.read16(0xbda4));
         m.write16(0xbda4, d6);
-        int t = (m.read16(0xa04c + d6) + m.read16(a5 + 0x4e)) & 0xffff;
-        m.write16(a5 + 0x50, m.read16(0xa04c + 0x38 + (short) t));
+        int t = (m.read16(0xa04c + d6) + h.subState()) & 0xffff;
+        h.frame(m.read16(0xa04c + 0x38 + (short) t));
         return t; // moveq (upper word 0), then move.w / add.w
     }
 
@@ -256,11 +259,16 @@ final class HeroContacts {
 
     /** 0x85D8: score (3 BCD bytes at $10AB0) += the 3 bytes before a0 ($10ABD adds to the top). */
     static void addScore(GameMemory m, int a0) {
+        addScore(m, m.read8(a0 - 1), m.read8(a0 - 2));
+    }
+
+    /** The two BCD bytes {@code low} and {@code high}, then $10ABD, added to the score. */
+    private static void addScore(GameMemory m, int low, int high) {
         boolean x = false;
-        int[] src = {a0 - 1, a0 - 2, 0x10abd};
+        int[] src = {low, high, m.read8(0x10abd)};
         int[] dst = {0x10ab2, 0x10ab1, 0x10ab0};
         for (int i = 0; i < 3; i++) {
-            int s = m.read8(src[i]), d = m.read8(dst[i]);
+            int s = src[i], d = m.read8(dst[i]);
             int t = (d & 0x0f) + (s & 0x0f) + (x ? 1 : 0);
             if (t > 9) {
                 t += 6;
@@ -272,6 +280,11 @@ final class HeroContacts {
             }
             m.write8(dst[i], t & 0xff);
         }
+    }
+
+    /** The same for an object: the score of its record, its word {@link Actor#score}. */
+    static void addScore(GameMemory m, Actor o) {
+        addScore(m, o.score() & 0xff, o.score() >> 8);
     }
 
     /** RNG step of $10894/$10898 (as in 0xF68A / 0xD87A); returns the new d2 word. */
@@ -293,6 +306,6 @@ final class HeroContacts {
 
     /** A bonus sound: from Bubba (a5 = $10910 from 0xF602 on; the old port used a leftover a5). */
     private static void sound(M68k c, int d0, int d1) {
-        Sound.play(c.mem, d0, d1, HERO);
+        Sound.play(c.mem, d0, d1, c.mem.bubba);
     }
 }

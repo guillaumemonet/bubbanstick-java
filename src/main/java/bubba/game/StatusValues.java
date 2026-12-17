@@ -143,12 +143,12 @@ final class StatusValues {
         int src, d0;
         if (m.read16(0x10abe) != 0) {
             m.write16(0x10abe, m.read16(0x10abe) - 1);
-        } else if ((short) (m.read16(0x10916) - m.read16(0x10986) + 0xc - m.read16(0x10a5e)) > 0) {
+        } else if ((short) (m.bubba.py() - m.bubba.wordAt(0x76) + 0xc - m.read16(0x10a5e)) > 0) {
             // under water: the gauge empties
             int v = m.read16(0x10ac0);
             if (v == 0) {
-                if (m.read16(0x10910 + 0x3a) == 0) {
-                    HeroContacts.hurt(m, 0x10910, 0); // drowned
+                if (m.bubba.timer() == 0) {
+                    HeroContacts.hurt(m, 0); // drowned
                 }
                 return;
             }

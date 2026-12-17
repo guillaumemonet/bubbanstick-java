@@ -69,8 +69,8 @@ public final class GameEmulator {
             }
         };
         // the sound routines for the code still calling them by address (interpreter, verify mode)
-        cpu.hook(0x7bc8, c -> bubba.game.Sound.play(c.mem, c.d[0], c.d[1], c.a[5]));
-        cpu.hook(0x7bca, c -> bubba.game.Sound.play(c.mem, c.d[0], c.d[1], c.d[2], c.a[5]));
+        cpu.hook(0x7bc8, c -> bubba.game.Sound.play(c.mem, c.d[0], c.d[1], c.mem.actor(c.a[5])));
+        cpu.hook(0x7bca, c -> bubba.game.Sound.play(c.mem, c.d[0], c.d[1], c.d[2], c.mem.actor(c.a[5])));
         cpu.hook(0x8470, c -> { });          // BOB display: done in Java
         ram.write32(0x7ee0, 0);              // keyboard buffer empty (code 0x3AE4)
         if (level.name().startsWith("stage")) { // $7EF8: stage index 0-4 (set by 0x39B0 / 0x3D2C);
@@ -298,20 +298,20 @@ public final class GameEmulator {
         java.util.function.IntUnaryOperator u16 = o -> ((info[o] & 0xff) << 8) | (info[o + 1] & 0xff);
         ram.write16(0x178c6, u16.applyAsInt(0x10));
         int w = u16.applyAsInt(0), h = u16.applyAsInt(2);
-        ram.write32(0x108fa, 0);             // camera limits (0x6614..0x665E)
-        ram.write32(0x10902, ((w - 0x12) << 4) << 16);
-        ram.write32(0x108da, (((w - 0x12) << 4) << 16) + 0x1100000);
+        ram.cameraLimits.minX(0);             // camera limits (0x6614..0x665E)
+        ram.cameraLimits.maxX(((w - 0x12) << 4) << 16);
+        ram.camera.bubbaMaxX((((w - 0x12) << 4) << 16) + 0x1100000);
         ram.write16(0x10a46, h);
-        ram.write32(0x108fe, 0);
-        ram.write32(0x10906, ((h - 0x0e) << 4) << 16);
-        ram.write32(0x108de, (((h - 0x0e) << 4) << 16) + 0x900000);
+        ram.cameraLimits.minY(0);
+        ram.cameraLimits.maxY(((h - 0x0e) << 4) << 16);
+        ram.camera.bubbaMaxY((((h - 0x0e) << 4) << 16) + 0x900000);
         ram.write32(0x108ee, u16.applyAsInt(6) << 16); // start / restart point (0x66A2)
         ram.write32(0x108f2, u16.applyAsInt(8) << 16);
         ram.write8(0x108f6, 0);
         ram.write16(0x108f8, ram.read16(0x10a50));
-        ram.write8(HERO + 0x54, 0);
-        ram.write8(HERO + 0x55, 0);
-        ram.write8(HERO + 0x65, 0);
+        ram.bubba.lastFacing(0);
+        ram.bubba.facingLeft(0);
+        ram.bubba.wallFacing(0);
         ram.write16(0x10b14, u16.applyAsInt(0x0e));
         ram.write16(0x10a42, 0);
     }
@@ -328,8 +328,8 @@ public final class GameEmulator {
         ram.write8(0x8269, joy);
         cpu.a[7] = GameMemory.STACK_TOP - 0x100;
         if (INVINCIBLE) { // cheat: the invulnerability timer kept running, energy and lives full
-            if ((short) ram.read16(HERO + 0x3a) < 2) {
-                ram.write16(HERO + 0x3a, 2);
+            if ((short) ram.bubba.timer() < 2) {
+                ram.bubba.timer(2);
             }
             ram.write16(ENERGY, 6);
             if ((short) ram.read16(LIVES) < 3) {
@@ -442,25 +442,25 @@ public final class GameEmulator {
 
     /** Playfield origin x (code 0x4C00: camera x + shake $1090A). */
     public int viewX() {
-        return camX() + (short) ram.read16(0x1090a);
+        return camX() + (short) ram.cameraLimits.shakeX();
     }
 
     /** Playfield origin y (code 0x4C2C: camera y + shake $1090C - 6, not below 0). */
     public int viewY() {
-        return Math.max(0, camY() + (short) ram.read16(0x1090c) - 6);
+        return Math.max(0, camY() + (short) ram.cameraLimits.shakeY() - 6);
     }
 
     /** Origin of the BOBs (objects, particles, thrown Stix): camera + shake, without the map's -6. */
     public int bobY() {
-        return camY() + (short) ram.read16(0x1090c);
+        return camY() + (short) ram.cameraLimits.shakeY();
     }
 
     public int camX() {
-        return (short) ram.read16(CAM_X);
+        return (short) ram.camera.px();
     }
 
     public int camY() {
-        return (short) ram.read16(CAM_Y);
+        return (short) ram.camera.py();
     }
 
     public int lives() {

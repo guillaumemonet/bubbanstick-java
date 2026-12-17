@@ -17,7 +17,8 @@ import java.util.zip.CRC32;
  * Dev oracle for refactoring the Java game code: plays every stage (and every map) with seeded
  * random joysticks and records a CRC of the whole game memory (the stack excepted) after every
  * frame. {@code record} writes the trace; {@code check} replays and reports the first frame whose
- * memory differs from the recorded trace. Run with -Dbubba.invincible=true to go far.
+ * memory differs from the recorded trace; with -Dbubba.leaks=true it also lists the code that
+ * reaches Bubba, Stix or an object through the memory instead of their {@link bubba.world.Actor}. Run with -Dbubba.invincible=true to go far.
  * Usage: GoldenTrace <assets> record|check <file> [frames per stage] [seeds]
  */
 public final class GoldenTrace {
@@ -81,6 +82,7 @@ public final class GoldenTrace {
             }
         }
         System.out.printf("%d frames in %.1f s%n", lines.size(), (System.nanoTime() - t0) / 1e9);
+        GameMemory.leaks().forEach((site, n) -> System.out.println("actor reached through the memory: " + site + " x" + n));
         if (record) {
             Files.write(file, lines);
             return;

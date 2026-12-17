@@ -1,6 +1,6 @@
 package bubba.entity.natives;
 
-import bubba.entity.LevelObject;
+import bubba.world.Actor;
 
 /**
  * Java port of a native 68k routine called by an object script (opcode $0C).
@@ -9,5 +9,5 @@ import bubba.entity.LevelObject;
 @FunctionalInterface
 public interface NativeRoutine {
 
-    int run(NativeContext ctx, LevelObject o, int a4);
+    int run(NativeContext ctx, Actor o, int a4);
 }

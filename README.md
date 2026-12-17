@@ -122,6 +122,7 @@ src/main/java/bubba/
   level/    map, blocks, parallax, object placement
   entity/   sprites, animation and behavior virtual machines
   emu/      execution of the original game loop, status bar, sounds
+  world/    Bubba, Stix, the level objects and the camera as Java objects
   game/     original routines ported to Java (Ports = registry of ports)
   cpu/      68000 interpreter and memory (verification oracle)
   dev/      development tools: screenshots, coverage, port fuzzing

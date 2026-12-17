@@ -3,7 +3,7 @@ package bubba.dev;
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 import bubba.engine.Assets;
-import bubba.entity.LevelObject;
+import bubba.world.Actor;
 import bubba.entity.natives.NativeContext;
 import bubba.entity.natives.NativeRoutine;
 import bubba.entity.natives.Natives;
@@ -53,7 +53,7 @@ public final class NativeFuzz {
             int ok = 0, bad = 0, crash = 0;
             for (int t = 0; t < trials; t++) {
                 ram.restore(clean);
-                LevelObject o = new LevelObject(ram, 0x59000);
+                Actor o = ram.actor(0x59000);
                 init(ram, o, anyType);
                 randomise(ram, o, level, rnd);
                 int a4 = GameMemory.SET_BASE + off + 0x100; // arbitrary "after operand" pointer
@@ -61,7 +61,7 @@ public final class NativeFuzz {
                 int emuA4;
                 try {
                     cpu.a[4] = a4;
-                    cpu.a[5] = o.base;
+                    cpu.a[5] = o.address;
                     java.util.Arrays.fill(cpu.d, 0);
                     cpu.call(GameMemory.SET_BASE + off, 200_000);
                     emuA4 = cpu.a[4];
@@ -78,8 +78,8 @@ public final class NativeFuzz {
                         ram.restore(before);
                         System.out.printf("  state: hero x=%04X y=%04X box=%04X %04X %04X %04X | obj x=%04X y=%04X hit=%04X %04X %04X %04X%n",
                                 ram.read16(0x10912), ram.read16(0x10916), ram.read16(0x10922), ram.read16(0x10924),
-                                ram.read16(0x10926), ram.read16(0x10928), o.word(2), o.word(6), o.word(0x14),
-                                o.word(0x16), o.word(0x18), o.word(0x1a));
+                                ram.read16(0x10926), ram.read16(0x10928), o.wordAt(2), o.wordAt(6), o.wordAt(0x14),
+                                o.wordAt(0x16), o.wordAt(0x18), o.wordAt(0x1a));
                     }
                     if (bad < 3) {
                         System.out.printf("  $%04X trial %d: a4 68k=$%X java=$%X, memory diff at $%X (68k %02X / java %02X)%n",
@@ -99,42 +99,42 @@ public final class NativeFuzz {
     }
 
     /** Fields of a fresh object of type {@code t} (enough for the routines under test). */
-    private static void init(GameMemory ram, LevelObject o, ObjectType t) {
-        ram.clear(o.base, LevelObject.STRUCT_SIZE);
-        o.setWord(0x00, 1);
-        o.setWord(0x0a, t.sprite() == null ? 0xfffe : t.sprite());
-        o.setLong(0x0c, GameMemory.SET_BASE + t.animScript());
-        o.setLong(0x10, GameMemory.SET_BASE + t.behaviourScript());
-        o.setWord(0x14, t.hitX());
-        o.setWord(0x16, t.hitY());
-        o.setWord(0x18, t.hitW());
-        o.setWord(0x1a, t.hitH());
+    private static void init(GameMemory ram, Actor o, ObjectType t) {
+        ram.clear(o.address, Actor.SIZE);
+        o.wordAt(0x00, 1);
+        o.wordAt(0x0a, t.sprite() == null ? 0xfffe : t.sprite());
+        o.longAt(0x0c, GameMemory.SET_BASE + t.animScript());
+        o.longAt(0x10, GameMemory.SET_BASE + t.behaviourScript());
+        o.wordAt(0x14, t.hitX());
+        o.wordAt(0x16, t.hitY());
+        o.wordAt(0x18, t.hitW());
+        o.wordAt(0x1a, t.hitH());
         byte[] p = t.params();
         for (int i = 0; i < 4 && i < p.length; i++) {
-            o.setByte(0x1c + i, p[i]);
+            o.byteAt(0x1c + i, p[i]);
         }
-        o.setWord(0x5c, t.id() - 1);
+        o.wordAt(0x5c, t.id() - 1);
     }
 
     /** Plausible random state: position on the map, hero nearby, random fields and flags. */
-    private static void randomise(GameMemory ram, LevelObject o, LevelData level, Random r) {
+    private static void randomise(GameMemory ram, Actor o, LevelData level, Random r) {
         int x = 16 + r.nextInt(Math.max(1, level.widthPx() - 32));
         int y = 16 + r.nextInt(Math.max(1, level.heightPx() - 32));
-        o.setLong(0x02, (x << 16) | r.nextInt(0x10000));
-        o.setLong(0x06, (y << 16) | r.nextInt(0x10000));
+        o.longAt(0x02, (x << 16) | r.nextInt(0x10000));
+        o.longAt(0x06, (y << 16) | r.nextInt(0x10000));
         int px = x + r.nextInt(600) - 300, py = y + r.nextInt(300) - 150;
         ram.write16(0x10912, px);
         ram.write16(0x10916, py);
         ram.write8(0x10964, r.nextBoolean() ? 0xff : 0);
-        o.setWord(0x86, x - px);
-        o.setWord(0x88, y - py);
-        o.setLong(0x28, (r.nextInt(17) - 8) << 16 | r.nextInt(0x10000));
-        o.setLong(0x2c, (r.nextInt(17) - 8) << 16 | r.nextInt(0x10000));
+        o.wordAt(0x86, x - px);
+        o.wordAt(0x88, y - py);
+        o.longAt(0x28, (r.nextInt(17) - 8) << 16 | r.nextInt(0x10000));
+        o.longAt(0x2c, (r.nextInt(17) - 8) << 16 | r.nextInt(0x10000));
         int[] bytes = {0x30, 0x31, 0x3a, 0x44, 0x45, 0x46, 0x47, 0x5a, 0x5b, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67,
             0x68, 0x69, 0x6a, 0x6b, 0x8a, 0x8b, 0x9e, 0x9f};
         for (int b : bytes) {
             int v = r.nextInt(4);
-            o.setByte(b, v == 0 ? 0 : v == 1 ? 0xff : v == 2 ? 1 : r.nextInt(256));
+            o.byteAt(b, v == 0 ? 0 : v == 1 ? 0xff : v == 2 ? 1 : r.nextInt(256));
         }
         ram.write32(0x10894, r.nextInt());
         ram.write32(0x10898, r.nextInt());
@@ -155,7 +155,7 @@ public final class NativeFuzz {
             ram.write8(0x12e95 + i, r.nextInt(3) == 0 ? 0xff : 0);
         }
         // "held object" pointer: sometimes this very object
-        ram.write32(0x17506, r.nextBoolean() ? o.base : 0x5c100);
+        ram.write32(0x17506, r.nextBoolean() ? o.address : 0x5c100);
         // two small object lists (count + pointers) for the routines that walk them
         ram.write32(0x10aa8, 0x5c000);
         ram.write32(0x10aac, 0x5c040);
@@ -163,19 +163,19 @@ public final class NativeFuzz {
         ram.write32(0x5c002, 0x5c100);
         ram.write32(0x5c006, 0x5c200);
         ram.write16(0x5c040, r.nextInt(2));
-        ram.write32(0x5c042, o.base);
+        ram.write32(0x5c042, o.address);
         for (int i = 0; i < 0xc0; i++) {
             ram.write8(0x5c100 + i, r.nextInt(256));
             ram.write8(0x5c200 + i, r.nextInt(256));
         }
         // pointer fields: sometimes valid addresses (flags, other objects)
         int[] ptrs = {0x10ad9, 0x12e9d, 0x5c100, 0x5c200, 0};
-        o.setLong(0x50, ptrs[r.nextInt(ptrs.length)]);
+        o.longAt(0x50, ptrs[r.nextInt(ptrs.length)]);
         if (r.nextBoolean()) {
-            o.setLong(0x44, ptrs[r.nextInt(ptrs.length)]);
+            o.longAt(0x44, ptrs[r.nextInt(ptrs.length)]);
         }
-        o.setLong(0x48, ptrs[r.nextInt(ptrs.length)]);
-        o.setByte(0x45, r.nextInt(256));
-        o.setByte(0x47, r.nextInt(256));
+        o.longAt(0x48, ptrs[r.nextInt(ptrs.length)]);
+        o.byteAt(0x45, r.nextInt(256));
+        o.byteAt(0x47, r.nextInt(256));
     }
 }

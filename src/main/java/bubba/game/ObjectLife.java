@@ -1,5 +1,8 @@
 package bubba.game;
 
+import bubba.world.Actor;
+import bubba.world.Actors;
+
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 
@@ -36,7 +39,7 @@ final class ObjectLife {
             @Override
             public void run(M68k c) {
                 int a2 = c.a[2];
-                boolean f = zones(c, c.mem, a2, c.a[5]);
+                boolean f = zones(c.mem, a2, c.mem.actor(c.a[5]));
                 c.a[2] = a2;
                 c.d[5] = f ? 1 : 0;
                 c.n = false;
@@ -53,21 +56,22 @@ final class ObjectLife {
         ports.put(0x107b2, new Ports.Port() {
             @Override
             public void run(M68k c) {
-                int parent = c.a[5], index = c.d[0] & 0xffff;
-                int o = spawnChild(c.mem, parent, index);
+                Actor parent = c.mem.actor(c.a[5]);
+                int index = c.d[0] & 0xffff;
+                Actor o = spawnChild(c.mem, parent, index);
                 c.d[1] = (c.d[1] & 0xffff0000) | index;
                 c.a[0] = definition(c.mem, (short) index);
-                c.a[4] = parent;
+                c.a[4] = parent.address;
                 c.n = false;
                 c.v = false;
                 c.c = false;
-                c.z = o >= 0;
-                if (o < 0) {
+                c.z = o != null;
+                if (o == null) {
                     c.d[0] = 1;
                     c.a[5] = NEW; // the allocator fails before its (a5)+
                 } else {
                     c.d[0] = lastFinish;
-                    c.a[5] = o;
+                    c.a[5] = o.address;
                 }
             }
 
@@ -91,8 +95,8 @@ final class ObjectLife {
         boolean byX = m.read16(0x178c6) != 0;
         int scrollMain = w(m, byX ? 0x8264 : 0x8266);   // axis of the sorted list
         int scrollOther = w(m, byX ? 0x8266 : 0x8264);
-        int camA = w(m, byX ? 0x108ca : 0x108ce);     // sorted axis
-        int camB = w(m, byX ? 0x108ce : 0x108ca);     // checked axis
+        int camA = (short) (byX ? m.camera.px() : m.camera.py());     // sorted axis
+        int camB = (short) (byX ? m.camera.py() : m.camera.px());     // checked axis
         int offA = byX ? 2 : 4, offB = byX ? 4 : 2;     // record fields
         int spanB = byX ? 0x160 : 0x1a0;
         // 1. scrolled along the sorted axis: records that entered the window on that axis
@@ -201,7 +205,7 @@ final class ObjectLife {
             if (v < lo || v > hi) {
                 continue;
             }
-            if (!zones(c, m, a2, 0)) {
+            if (!zones(m, a2, m.actor(0))) {
                 continue;
             }
             if (!condition(m, flags)) {
@@ -267,58 +271,62 @@ final class ObjectLife {
         return a + (short) m.read16(a);
     }
 
-    /** 0x1081C: small object structure, or -1 (32 objects). */
-    private static int allocSmall(GameMemory m) {
+    /** 0x1081C: small object structure, or null (32 objects). */
+    private static Actor allocSmall(GameMemory m) {
         int count = (m.read16(ACTIVE) + m.read16(NEW)) & 0xffff;
         if ((short) count >= 0x20) {
-            return -1;
+            return null;
         }
         int a4 = ACTIVE + 2 + 4 * count;
         int n = m.read16(NEW);
         m.write16(NEW, n + 1);
         int slot = NEW + 2 + 4 * n;
-        int o = 0x17e1e;
+        Actor o;
+        int slotAddress = Actors.SMALL;
         do {
-            o += 0xba;
-        } while (w(m, o) > 0);
-        m.write32(a4, o);
-        m.write32(slot, o);
+            o = m.actor(slotAddress);
+            slotAddress += Actor.SIZE;
+        } while ((short) o.state() > 0);
+        m.write32(a4, o.address);
+        m.write32(slot, o.address);
         return o;
     }
 
-    /** 0x1085C: big object structure, or -1 (16 objects). */
-    private static int allocBig(GameMemory m) {
+    /** 0x1085C: big object structure, or null (16 objects). */
+    private static Actor allocBig(GameMemory m) {
         int n = m.read16(BIG);
         if ((short) n >= 0x10) {
-            return -1;
+            return null;
         }
         m.write16(BIG, n + 1);
-        int o = 0x1a000;
+        Actor o;
+        int slotAddress = Actors.BIG;
         do {
-            o += 0xba;
-        } while (w(m, o) > 0);
-        m.write32(BIG + 2 + 4 * n, o);
+            o = m.actor(slotAddress);
+            slotAddress += Actor.SIZE;
+        } while ((short) o.state() > 0);
+        m.write32(BIG + 2 + 4 * n, o.address);
         return o;
     }
 
     /** Fields from the class definition (0x10780..0x107AA). */
-    private static void fromDefinition(GameMemory m, int o, int def, int index) {
-        m.write32(o + 0x58, def);
-        m.write16(o + 0x5c, index);
-        m.write16(o + 0x6e, 0);
-        m.write16(o + 0x5e, m.read16(def + 0x12));
-        m.write16(o + 0x82, m.read16(def + 0x14));
-        m.write8(o + 0x9d, m.read8(def + 0x16));
+    private static void fromDefinition(GameMemory m, Actor o, int def, int index) {
+        o.definition(def);
+        o.type(index);
+        o.triggerWord(0);
+        o.score(m.read16(def + 0x12));
+        o.flags(m.read16(def + 0x14));
+        o.strength(m.read8(def + 0x16));
         copyHeader(m, o, def, 12);
     }
 
     /** $0A sprite, $0C anim, $10 behaviour, then {@code bytes} bytes from def+6 to +$14. */
-    private static void copyHeader(GameMemory m, int o, int def, int bytes) {
-        m.write16(o + 0x0a, m.read16(def));
-        m.write32(o + 0x0c, def + 2 + w(m, def + 2));
-        m.write32(o + 0x10, def + 4 + w(m, def + 4));
+    private static void copyHeader(GameMemory m, Actor o, int def, int bytes) {
+        o.sprite(m.read16(def));
+        o.animation(def + 2 + w(m, def + 2));
+        o.behaviour(def + 4 + w(m, def + 4));
         for (int k = 0; k < bytes; k++) {
-            m.write8(o + 0x14 + k, m.read8(def + 6 + k));
+            o.byteAt(0x14 + k, m.read8(def + 6 + k));
         }
     }
 
@@ -326,13 +334,13 @@ final class ObjectLife {
     private static void spawnSmall(M68k c, GameMemory m, int a2) {
         int index = (m.read16(a2) - 1) & 0xffff;
         int def = definition(m, index);
-        int o = allocSmall(m);
-        if (o < 0) {
+        Actor o = allocSmall(m);
+        if (o == null) {
             return;
         }
-        m.write16(o, 1);
+        o.state(1);
         m.write8(a2, m.read8(a2) | 0x80);
-        m.write32(o + 0x54, a2);
+        o.record(a2);
         fromDefinition(m, o, def, index);
         placeAtRecord(m, o, a2);
         finish(m, o);
@@ -342,25 +350,25 @@ final class ObjectLife {
     private static void spawnBig(M68k c, GameMemory m, int a2) {
         int index = (m.read16(a2) - 1) & 0xffff;
         int def = definition(m, index);
-        int o = allocBig(m);
-        if (o < 0) {
+        Actor o = allocBig(m);
+        if (o == null) {
             return;
         }
-        m.write16(o, 2);
+        o.state(2);
         m.write8(a2, m.read8(a2) | 0x80);
-        m.write32(o + 0x54, a2);
-        m.write32(o + 0x58, def);
-        m.write16(o + 0x5c, index);
-        m.write8(o + 0x6d, m.read8(0x1750c));
-        m.write8(o + 0x6c, 0);
+        o.record(a2);
+        o.definition(def);
+        o.type(index);
+        o.zone(m.read8(0x1750c));
+        o.mark6c(0);
         int a4 = def + 2;
-        m.write32(o + 0x72, a4 + w(m, a4));
+        o.otherAnimation(a4 + w(m, a4));
         a4 += 2;
-        m.write32(o + 0x76, a4 + w(m, a4));
+        o.otherBehaviour(a4 + w(m, a4));
         a4 += 2 + 0x0a;
-        m.write32(o + 0x7a, a4 + w(m, a4));
+        o.other7a(a4 + w(m, a4));
         a4 += 2;
-        m.write32(o + 0x7e, a4 + w(m, a4));
+        o.other7e(a4 + w(m, a4));
         int kind = w(m, def + 0x14);
         int flags = 0;
         if (kind == 0x10) {
@@ -369,67 +377,67 @@ final class ObjectLife {
         if (kind == 0 || kind == 0x34 || kind == 0x24) {
             flags |= 0x08;
         }
-        m.write16(o + 0x70, kind);
-        m.write32(o + 0x82, m.read32(def + 0x16));
-        m.write8(o + 0x9d, 0);
-        m.write8(o + 0x6e, flags);
+        o.triggerAction(kind);
+        o.flagsLong(m.read32(def + 0x16));
+        o.strength(0);
+        o.triggerFlags(flags);
         copyHeader(m, o, def, 10);
         placeAtRecord(m, o, a2);
         finish(m, o);
     }
 
-    private static void placeAtRecord(GameMemory m, int o, int a2) {
-        m.write16(o + 0x02, m.read16(a2 + 2));
-        m.write16(o + 0x06, m.read16(a2 + 4));
-        m.write16(o + 0x04, 0);
-        m.write16(o + 0x08, 0);
+    private static void placeAtRecord(GameMemory m, Actor o, int a2) {
+        o.px(m.read16(a2 + 2));
+        o.py(m.read16(a2 + 4));
+        o.xFraction(0);
+        o.yFraction(0);
     }
 
     /** 0x107B2: child of a5, type index d0. Z set and a5 = child on success; a4 = parent. */
     /** d0 left by the last {@link #spawnChild} (0x106AE), for the register adapter. */
     private static int lastFinish;
 
-    /** 0x107B2: a new object of definition index at the parent's position; -1 if none is free. */
-    static int spawnChild(GameMemory m, int parent, int index) {
+    /** 0x107B2: a new object of definition index at the parent's position; null if none is free. */
+    static Actor spawnChild(GameMemory m, Actor parent, int index) {
         int def = definition(m, (short) index);
-        int o = allocSmall(m);
-        if (o < 0) {
-            return -1;
+        Actor o = allocSmall(m);
+        if (o == null) {
+            return null;
         }
-        m.write16(o, 1);
-        m.write32(o + 0x54, 0);
+        o.state(1);
+        o.record(0);
         fromDefinition(m, o, def, index);
-        m.write32(o + 0x02, m.read32(parent + 0x02));
-        m.write32(o + 0x06, m.read32(parent + 0x06));
+        o.x(parent.x());
+        o.y(parent.y());
         lastFinish = finish(m, o);
         return o;
     }
 
     /** 0x106AE: clear the run-time fields, lists, state byte, random +$8A. Returns d0. */
-    private static int finish(GameMemory m, int o) {
+    private static int finish(GameMemory m, Actor o) {
         for (int f : new int[]{0x34, 0x32, 0x4e, 0x4c}) {
-            m.write16(o + f, 0);
+            o.wordAt(f, 0);
         }
         for (int f : new int[]{0x62, 0x66, 0x67, 0x68, 0x63}) {
-            m.write8(o + f, 0);
+            o.byteAt(f, 0);
         }
-        m.write16(o + 0x3a, 0);
+        o.timer(0);
         for (int f : new int[]{0x28, 0x2c, 0x40, 0x3c}) {
-            m.write32(o + f, 0);
+            o.longAt(f, 0);
         }
-        m.write16(o + 0xa0, 0);
-        m.write32(o + 0x44, 0);
-        m.write32(o + 0x48, 0);
+        o.spriteBase(0);
+        o.varLong(0);
+        o.carrierRef(0);
         for (int f : new int[]{0x6b, 0x6a, 0x69, 0x30}) {
-            m.write8(o + f, 0);
+            o.byteAt(f, 0);
         }
-        if ((m.read8(o + 0x83) & 1) != 0) {
+        if ((o.solidity() & 1) != 0) {
             int n = m.read16(LIST83);
             m.write16(LIST83, n + 1);
-            m.write32(LIST83 + 2 + 4 * n, o);
+            m.write32(LIST83 + 2 + 4 * n, o.address);
         }
-        if (m.read16(o) != 2 && (m.read16(o + 0x82) & 0xc) != 0) {
-            m.write8(o, 1);
+        if (o.state() != 2 && (o.flags() & 0xc) != 0) {
+            o.hittable(1);
         }
         int d0 = m.read32(0x10894), d1 = m.read32(0x10898);
         d1 = (d1 & 0xffff0000) | ((d1 ^ d0) & 0xffff);
@@ -440,8 +448,8 @@ final class ObjectLife {
         m.write32(0x10898, d0);
         m.write32(0x10894, d1);
         d0 = (d0 & 0xffff0000) | (d0 & 0xff);
-        m.write16(o + 0x8a, d0 & 0xffff);
-        m.write8(o + 0x64, 0);
+        o.random(d0 & 0xffff);
+        o.landed(0);
         return d0;
     }
 
@@ -454,7 +462,7 @@ final class ObjectLife {
      * object (bits 4+), or the point $17510 is inside. Returns true when a zone fired ($6D / $1750C
      * = its number, the record's "fired" bit 7 of the zone word set for one-shot zones).
      */
-    static boolean zones(M68k c, GameMemory m, int a2, int a5) {
+    static boolean zones(GameMemory m, int a2, Actor a5) {
         int count = m.read8(a2 + 6) & 3;
         if (count == 0) {
             return false;
@@ -473,18 +481,18 @@ final class ObjectLife {
                 boolean rel = false;
                 boolean skip = false;
                 if (x0 < 0) {
-                    if (a5 == 0) {
+                    if (!a5.exists()) {
                         skip = true;
                     } else {
                         rel = true;
-                        x0 = (short) (x0 + m.read16(a5 + 2));
-                        y0 = (short) (y0 + m.read16(a5 + 6));
+                        x0 = (short) (x0 + a5.px());
+                        y0 = (short) (y0 + a5.py());
                         x1 = (short) (x0 + x1);
                         y1 = (short) (y0 + y1);
                     }
                 }
                 if (!skip) {
-                    fired = test(c, m, d4, x0, y0, x1, y1, rel, a5);
+                    fired = test(m, d4, x0, y0, x1, y1, rel, a5);
                 }
             }
             if (fired) {
@@ -496,8 +504,8 @@ final class ObjectLife {
                     m.write8(a4, m.read8(a4) | 0x80);
                 }
                 int number = total - z;
-                if (a5 != 0) {
-                    m.write8(a5 + 0x6d, number);
+                if (a5.exists()) {
+                    a5.zone(number);
                 } else {
                     m.write8(0x1750c, number);
                 }
@@ -512,22 +520,22 @@ final class ObjectLife {
         return x1 > px0 && x0 < px1 && y1 > py0 && y0 < py1;
     }
 
-    private static boolean test(M68k c, GameMemory m, int d4, int x0, int y0, int x1, int y1, boolean rel, int a5) {
+    private static boolean test(GameMemory m, int d4, int x0, int y0, int x1, int y1, boolean rel, Actor a5) {
         int bits = d4;
         for (int pass = 0; pass < 2; pass++) {
             if ((bits & 1) != 0) { // Bubba
-                int h = 0x10910;
-                int hx = (short) (m.read16(h + 2) + m.read16(h + 0x14));
-                int hy = (short) (m.read16(h + 6) + m.read16(h + 0x16));
-                if (inside(hx, hy, (short) (hx + m.read16(h + 0x18)), (short) (hy + m.read16(h + 0x1a)), x0, y0, x1, y1)) {
-                    if (rel && a5 != 0 && (m.read8(a5 + 0x83) & 4) != 0 && m.read16(h + 0x3a) == 0) {
-                        HeroContacts.hurt(m, h, 2);
+                bubba.world.Bubba h = m.bubba;
+                int hx = (short) (h.px() + h.boxX());
+                int hy = (short) (h.py() + h.boxY());
+                if (inside(hx, hy, (short) (hx + h.boxWidth()), (short) (hy + h.boxHeight()), x0, y0, x1, y1)) {
+                    if (rel && a5.exists() && (a5.solidity() & 4) != 0 && h.timer() == 0) {
+                        HeroContacts.hurt(m, 2);
                     }
                     return true;
                 }
             }
             if ((bits & 2) != 0) { // Stix point
-                int sx = w(m, 0x1098a), sy = w(m, 0x1098e);
+                int sx = (short) m.stix.px(), sy = (short) m.stix.py();
                 if (sx >= x0 && sx < x1 && sy >= y0 && sy < y1) {
                     return true;
                 }
@@ -540,14 +548,14 @@ final class ObjectLife {
             if ((bits & 8) != 0) { // big objects
                 int n = m.read16(BIG);
                 for (int i = 0; i < n; i++) {
-                    int o = m.read32(BIG + 2 + 4 * i);
+                    Actor o = m.actor(m.read32(BIG + 2 + 4 * i));
                     if (o == a5) {
                         continue;
                     }
-                    int ox = (short) (m.read16(o + 2) + m.read16(o + 0x14));
-                    int oy = (short) (m.read16(o + 6) + m.read16(o + 0x16));
-                    if (inside(ox, oy, (short) (ox + m.read16(o + 0x18)), (short) (oy + m.read16(o + 0x1a)), x0, y0, x1, y1)) {
-                        m.write8(o + 0x66, 0xff);
+                    int ox = (short) (o.px() + o.boxX());
+                    int oy = (short) (o.py() + o.boxY());
+                    if (inside(ox, oy, (short) (ox + o.boxWidth()), (short) (oy + o.boxHeight()), x0, y0, x1, y1)) {
+                        o.touched(0xff);
                         return true;
                     }
                 }
@@ -561,13 +569,13 @@ final class ObjectLife {
                 if ((bits & 1) != 0) {
                     int n = m.read16(ACTIVE);
                     for (int i = 0; i < n; i++) {
-                        int o = m.read32(ACTIVE + 2 + 4 * i);
-                        int ox = (short) (m.read16(o + 2) + m.read16(o + 0x14));
-                        int oy = (short) (m.read16(o + 6) + m.read16(o + 0x16));
-                        if (inside(ox, oy, (short) (ox + m.read16(o + 0x18)), (short) (oy + m.read16(o + 0x1a)), x0, y0, x1, y1)) {
-                            m.write8(o + 0x66, 0xff);
-                            if (a5 != 0) {
-                                m.write8(a5 + 0x6c, 0xff);
+                        Actor o = m.actor(m.read32(ACTIVE + 2 + 4 * i));
+                        int ox = (short) (o.px() + o.boxX());
+                        int oy = (short) (o.py() + o.boxY());
+                        if (inside(ox, oy, (short) (ox + o.boxWidth()), (short) (oy + o.boxHeight()), x0, y0, x1, y1)) {
+                            o.touched(0xff);
+                            if (a5.exists()) {
+                                a5.mark6c(0xff);
                             }
                             return true;
                         }
@@ -589,20 +597,19 @@ final class ObjectLife {
 
     static void endOfFrame(M68k c) {
         GameMemory m = c.mem;
-        int x0 = (short) (m.read16(0x108ca) - 0x80), x1 = (short) (x0 + 0x220);
-        int y0 = (short) (m.read16(0x108ce) - 0x80), y1 = (short) (y0 + 0x1e0);
+        int x0 = (short) (m.camera.px() - 0x80), x1 = (short) (x0 + 0x220);
+        int y0 = (short) (m.camera.py() - 0x80), y1 = (short) (y0 + 0x1e0);
         for (int list : new int[]{ACTIVE, BIG}) {
             int n = m.read16(list);
             for (int i = 0; i < n; i++) {
-                int o = m.read32(list + 2 + 4 * i);
-                if (m.read8(o + 0x63) != 0) {
+                Actor o = m.actor(m.read32(list + 2 + 4 * i));
+                if (o.kept() != 0) {
                     continue;
                 }
-                int mg = w(m, o + 0x1c);
-                int x = w(m, o + 2), y = w(m, o + 6);
+                int mg = (short) o.margin();
+                int x = (short) o.px(), y = (short) o.py();
                 if ((short) (x0 - mg) > x || (short) (x1 + mg) < x || (short) (y0 - mg) > y
                         || !((short) (y1 + mg) > y)) {
-                    c.a[5] = o;
                     destroyLater(m, o);
                 }
             }
@@ -613,10 +620,10 @@ final class ObjectLife {
         int st = m.read16(LISTSTATE);
         int dst = LISTSTATE + 2 + 4 * st;
         for (int i = 0; i < fresh; i++) {
-            int o = m.read32(NEW + 2 + 4 * i);
-            if ((byte) m.read8(o) > 0) {
+            Actor o = m.actor(m.read32(NEW + 2 + 4 * i));
+            if ((byte) o.hittable() > 0) {
                 m.write16(LISTSTATE, m.read16(LISTSTATE) + 1);
-                m.write32(dst, o);
+                m.write32(dst, o.address);
                 dst += 4;
             }
         }
@@ -626,8 +633,8 @@ final class ObjectLife {
         }
         m.write16(KILL, 0);
         for (int i = 0; i < k; i++) {
-            int o = m.read32(KILL + 2 + 4 * i);
-            if (m.read8(o + 1) == 2) {
+            Actor o = m.actor(m.read32(KILL + 2 + 4 * i));
+            if (o.kind() == 2) {
                 freeRecord(m, o, true);
             } else {
                 freeRecord(m, o, false);
@@ -646,7 +653,7 @@ final class ObjectLife {
                 o = m.read32(src);
                 src += 4;
             } while (o == 0);
-            int l = m.read8(o + 0x1e) & 0xff;
+            int l = m.actor(o).layer() & 0xff;
             int bucket = 0x17cd8 + 2 * l;
             int bc = m.read16(bucket);
             m.write16(bucket, bc + 4);
@@ -663,34 +670,34 @@ final class ObjectLife {
         }
     }
 
-    private static void destroyLater(GameMemory m, int o) {
+    private static void destroyLater(GameMemory m, Actor o) {
         int n = (short) m.read16(KILL);
         for (int i = 0; i < n; i++) {
-            if (m.read32(KILL + 2 + 4 * i) == o) {
+            if (m.read32(KILL + 2 + 4 * i) == o.address) {
                 return;
             }
         }
         m.write16(KILL, n + 1);
-        m.write32(KILL + 2 + 4 * (n & 0xffff), o);
+        m.write32(KILL + 2 + 4 * (n & 0xffff), o.address);
     }
 
     /** 0xDE22 / 0xDE2C + 0xDE40. */
-    private static void freeRecord(GameMemory m, int o, boolean big) {
-        int r = m.read32(o + 0x54);
+    private static void freeRecord(GameMemory m, Actor o, boolean big) {
+        int r = o.record();
         if (r != 0 && (big || (m.read8(r + 6) & 0x40) == 0)) {
             m.write8(r, m.read8(r) & 0x7f);
         }
-        if (m.read8(o + 0x9c) != 0) {
-            m.write8(o + 0x9c, 0);
-            if (m.read32(0x109cc) == o && m.read16(0x10a24) == 6) {
-                m.write16(0x109bc, 8);
+        if (o.stuckByStix() != 0) {
+            o.stuckByStix(0);
+            if (m.stix.target() == o.address && m.stix.phaseState() == 6) {
+                m.stix.flightTimer(8);
             }
         }
     }
 
     /** 0xDE62: out of its list(s), structure freed. */
-    private static void remove(GameMemory m, int o) {
-        int kind = m.read8(o + 1);
+    private static void remove(GameMemory m, Actor o) {
+        int kind = o.kind();
         if (kind - 2 < 0 || (byte) (kind - 2) < 0) {
             m.write16(ACTIVE, m.read16(ACTIVE) - 1);
             replace(m, ACTIVE + 2, o, 0);
@@ -700,21 +707,21 @@ final class ObjectLife {
             m.write16(list, n);
             replace(m, list + 2, o, m.read32(list + 2 + 4 * n));
         }
-        if ((m.read8(o + 0x83) & 1) != 0) {
+        if ((o.solidity() & 1) != 0) {
             int n = (m.read16(LIST83) - 1) & 0xffff;
             m.write16(LIST83, n);
             replace(m, LIST83 + 2, o, m.read32(LIST83 + 2 + 4 * n));
         }
-        if (m.read8(o) != 0) {
+        if (o.hittable() != 0) {
             int n = (m.read16(LISTSTATE) - 1) & 0xffff;
             m.write16(LISTSTATE, n);
             replace(m, LISTSTATE + 2, o, m.read32(LISTSTATE + 2 + 4 * n));
         }
-        m.write16(o, 0);
+        o.state(0);
     }
 
-    private static void replace(GameMemory m, int a, int o, int v) {
-        while (m.read32(a) != o) {
+    private static void replace(GameMemory m, int a, Actor o, int v) {
+        while (m.read32(a) != o.address) {
             a += 4;
         }
         m.write32(a, v);

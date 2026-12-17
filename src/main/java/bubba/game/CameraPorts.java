@@ -34,11 +34,11 @@ final class CameraPorts {
     static void camera(M68k c) {
         GameMemory m = c.mem;
         m.write8(0x8273, 0);
-        int camY = (short) (w(m, 0x10916) - 0x90);
-        int dy = (short) (camY - w(m, 0x108c8));
-        m.write16(0x108d6, dy);
-        m.write16(0x108ce, camY);
-        int d5 = m.read32(0x10912) - m.read32(0xcada); // hero x move (16.16)
+        int camY = (short) ((short) m.bubba.py() - 0x90);
+        int dy = (short) (camY - (short) m.camera.lastPy());
+        m.camera.dy(dy);
+        m.camera.py(camY);
+        int d5 = m.bubba.x() - m.read32(0xcada); // hero x move (16.16)
         int d4 = Math.abs(d5);
         int vel;
         if (d4 > 0x100000 || Math.abs(dy) > 16
@@ -48,7 +48,7 @@ final class CameraPorts {
             vel = d5;
         } else {
             int d3 = 0, d6 = d5;
-            int d7 = (short) (w(m, 0x10912) - w(m, 0x108ca) - 0x90);
+            int d7 = (short) ((short) m.bubba.px() - (short) m.camera.px() - 0x90);
             if (d7 < 0) {
                 d3 = -1;
                 d6 -= 1;
@@ -78,7 +78,7 @@ final class CameraPorts {
                 case 8 -> {
                     a = d4 >> 1;
                     max = d4 + d4;
-                    brake = d4 != 0 ? d4 >> 2 : Math.abs(m.read32(0x108d2)) >> 1;
+                    brake = d4 != 0 ? d4 >> 2 : Math.abs(m.camera.vx()) >> 1;
                 }
                 default -> { // 10
                     a = d4 >> 1;
@@ -86,26 +86,26 @@ final class CameraPorts {
                     brake = (d4 >> 1) + 0x20000;
                 }
             }
-            vel = accelerate(d5, m.read32(0x108d2), a, max, brake);
+            vel = accelerate(d5, m.camera.vx(), a, max, brake);
         }
         // 0x4ACE: apply and clamp
-        m.write32(0x108d2, vel);
-        int x = m.read32(0x108ca) + vel;
-        if (x < m.read32(0x108fa)) {
-            x = m.read32(0x108fa);
-            m.write32(0x108d2, 0);
-        } else if (x > m.read32(0x10902)) {
-            x = m.read32(0x10902);
-            m.write32(0x108d2, 0);
+        m.camera.vx(vel);
+        int x = m.camera.x() + vel;
+        if (x < m.cameraLimits.minX()) {
+            x = m.cameraLimits.minX();
+            m.camera.vx(0);
+        } else if (x > m.cameraLimits.maxX()) {
+            x = m.cameraLimits.maxX();
+            m.camera.vx(0);
         }
-        m.write32(0x108ca, x);
+        m.camera.x(x);
         m.write32(0x11142, x);
-        int y = m.read16(0x108ce);
+        int y = m.camera.py();
         m.write16(0x11146, y);
-        int oldX = w(m, 0x108c6), oldY = w(m, 0x108c8);
+        int oldX = (short) m.camera.lastPx(), oldY = (short) m.camera.lastPy();
         int nx = x >> 16;
-        m.write16(0x108c6, nx);
-        m.write16(0x108c8, y);
+        m.camera.lastPx(nx);
+        m.camera.lastPy(y);
         m.write16(0x8264, nx - oldX);
         m.write16(0x8266, y - oldY);
     }
@@ -136,12 +136,12 @@ final class CameraPorts {
     /** 0x4BFC. */
     static void scroll(M68k c) {
         GameMemory m = c.mem;
-        int x = (short) (m.read16(0x108ca) + m.read16(0x1090a));
+        int x = (short) (m.camera.px() + m.cameraLimits.shakeX());
         m.write16(0x828a, x >> 4);
         int fine = (-x) & 15;
         m.write16(0x828e, fine | fine << 4);
         m.write16(0x8290, x & 15);
-        int y = (short) (m.read16(0x108ce) + m.read16(0x1090c) - 6);
+        int y = (short) (m.camera.py() + m.cameraLimits.shakeY() - 6);
         if (y < 0) {
             y = 0;
         }
@@ -151,14 +151,14 @@ final class CameraPorts {
         if ((short) m.read16(0x8264) >= 0) {
             d0 += 0x10;
         }
-        int d1 = (short) (m.read16(0x8292) - m.read16(0x108ce));
+        int d1 = (short) (m.read16(0x8292) - m.camera.py());
         int d2 = (short) m.read16(0x828c), d3 = d2;
         if (d2 > 0 && !((short) m.read16(0x8266) < 0 && (short) m.read16(0x8292) > 3)) {
             d1 += 0x10;
             d2 -= 1;
         }
         m.write16(0x51d0, d3 - d2);
-        d1 -= m.read16(0x1090c);
+        d1 -= m.cameraLimits.shakeY();
         m.write16(0x829a, d0);
         m.write16(0x829c, d1);
     }

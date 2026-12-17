@@ -1,11 +1,20 @@
 package bubba.cpu;
 
 import bubba.engine.Assets;
+import bubba.world.Actor;
+import bubba.world.Actors;
+import bubba.world.Bubba;
+import bubba.world.Camera;
+import bubba.world.CameraLimits;
+import bubba.world.Record;
+import bubba.world.Stix;
 
 /**
  * The game's address space, rebuilt like the original: decrunched code hunk at 0, chip hunk at
  * $60000 (relocated), the level's set*.bin at $108EE, object structures in the original pools,
  * level tables (map, block table) from $80000 (see LevelMemory).
+ * Bubba, Stix, the objects and the camera are not in it: they are Java objects ({@link #bubba}, {@link #stix},
+ * {@link #actor}, {@link #camera}), and the accesses to their former addresses are forwarded to them.
  * Custom chip / CIA registers ($BFxxxx, $DFFxxx) read as 0 and ignore writes.
  */
 public final class GameMemory {
@@ -16,11 +25,77 @@ public final class GameMemory {
 
     private final byte[] ram = new byte[SIZE];
 
+    private final Actors actors = new Actors(this);
+    public final Bubba bubba = actors.bubba;
+    public final Stix stix = actors.stix;
+    public final Camera camera = actors.camera;
+    public final CameraLimits cameraLimits = actors.cameraLimits;
+
+    /** The actor at an address kept in the level data (lists, script variables): see {@link Actors#at}. */
+    public Actor actor(int address) {
+        return actors.at(address);
+    }
+
+    /**
+     * Dev (-Dbubba.leaks=true): who still reaches the actors through the memory; the game code
+     * must not. Reported by {@link #leaks()}.
+     */
+    private static final boolean LEAKS = Boolean.getBoolean("bubba.leaks");
+    private static final java.util.Map<String, Integer> LEAK_SITES = new java.util.TreeMap<>();
+
+    private static void leak() {
+        StackWalker.getInstance().walk(s -> s.filter(f -> !f.getClassName().equals(GameMemory.class.getName())
+                && !f.getClassName().startsWith("bubba.world.")).findFirst())
+                .ifPresent(f -> LEAK_SITES.merge(f.getClassName() + ":" + f.getLineNumber(), 1, Integer::sum));
+    }
+
+    /**
+     * The variables the scripts name by address ("poke", "+$44 = data"): a variable of the level,
+     * a word of a script, or a field of Bubba, Stix or an object.
+     */
+    public int peek8(int addr) {
+        Record o = actors.owner(addr & 0xffffff);
+        return o != null ? o.byteAt((addr & 0xffffff) - o.address) : read8(addr);
+    }
+
+    public int peek16(int addr) {
+        return peek8(addr) << 8 | peek8(addr + 1);
+    }
+
+    public void poke8(int addr, int v) {
+        Record o = actors.owner(addr & 0xffffff);
+        if (o != null) {
+            o.byteAt((addr & 0xffffff) - o.address, v);
+        } else {
+            write8(addr, v);
+        }
+    }
+
+    public void poke16(int addr, int v) {
+        poke8(addr, v >> 8);
+        poke8(addr + 1, v);
+    }
+
+    /** The places of the code that reached an actor through the memory, with their counts. */
+    public static java.util.Map<String, Integer> leaks() {
+        return LEAK_SITES;
+    }
+
     /**
      * Dev spy (-Dbubba.watch=108e9,10ad5, gradlew run -Pwatch): every change of these bytes is
      * printed with the frame, the 68000 PC (when the interpreter runs) and the Java callers.
      */
     private static final java.util.BitSet WATCH = watchList(System.getProperty("bubba.watch"));
+    /** True when the spy is on. */
+    public static final boolean WATCHING = WATCH != null;
+
+    /** A byte of an actor changes (for the spy). */
+    public void watched(int addr, int old, int v) {
+        if (WATCH != null && WATCH.get(addr) && (byte) old != (byte) v) {
+            report(addr, old & 0xff, v);
+        }
+    }
+
     /** Program counter of the interpreter, for the spy. */
     public static java.util.function.IntSupplier pcSource = () -> -1;
     /** Frame number, for the spy and the reports. */
@@ -80,11 +155,14 @@ public final class GameMemory {
     public GameMemory(Assets assets) {
         byte[] img = assets.bytes("game/memory.bin");
         System.arraycopy(img, 0, ram, 0, Math.min(img.length, SIZE));
+        actors.load(ram);
     }
 
     /** Copy a level memory image (set*.bin) to $108EE, as the loader does. */
     public void loadSet(byte[] set) {
+        actors.store(ram);
         System.arraycopy(set, 0, ram, SET_BASE, set.length);
+        actors.load(ram);
     }
 
     private static boolean mapped(int addr) {
@@ -93,7 +171,17 @@ public final class GameMemory {
 
     public int read8(int addr) {
         addr &= 0xffffff;
-        return mapped(addr) ? ram[addr] & 0xff : 0;
+        if (!mapped(addr)) {
+            return 0;
+        }
+        Record o = actors.owner(addr);
+        if (o != null) {
+            if (LEAKS) {
+                leak();
+            }
+            return o.byteAt(addr - o.address);
+        }
+        return ram[addr] & 0xff;
     }
 
     public int read16(int addr) {
@@ -120,6 +208,14 @@ public final class GameMemory {
             return;
         }
         if (mapped(addr)) {
+            Record o = actors.owner(addr);
+            if (o != null) {
+                if (LEAKS) {
+                    leak();
+                }
+                o.byteAt(addr - o.address, v);
+                return;
+            }
             if (WATCH != null && WATCH.get(addr) && ram[addr] != (byte) v) {
                 report(addr, ram[addr] & 0xff, v);
             }
@@ -138,15 +234,18 @@ public final class GameMemory {
     }
 
     public byte[] snapshot() {
+        actors.store(ram);
         return ram.clone();
     }
 
     public void restore(byte[] snap) {
         System.arraycopy(snap, 0, ram, 0, SIZE);
+        actors.load(ram);
     }
 
     /** First address (below the stack area) where this memory differs from {@code other}, or -1. */
     public int firstDifference(byte[] other) {
+        actors.store(ram);
         for (int i = 0; i < STACK_TOP - 0x1000; i++) {
             if (ram[i] != other[i]) {
                 return i;

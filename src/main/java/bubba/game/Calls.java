@@ -1,6 +1,7 @@
 package bubba.game;
 
 import bubba.cpu.M68k;
+import bubba.world.Actor;
 
 import java.util.Set;
 import java.util.TreeSet;
@@ -46,6 +47,47 @@ public final class Calls {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------ routines named by the level data
+    // The scripts, particles and block animations name routines by address. Each kind has one
+    // typed entry here; the registers the routine's adapter reads are set nowhere else.
+
+    /**
+     * A routine called by an animation or behaviour script for the object o; {@code script} =
+     * the script position after the operand. Returns where the script goes on.
+     */
+    static int script(M68k c, int routine, Actor o, int script) {
+        scramble(c);
+        c.a[4] = script;
+        c.a[5] = o.address;
+        call(c, routine);
+        return c.a[4];
+    }
+
+    /** The callback of a particle (record at {@code particle}), once per frame. */
+    static void particle(M68k c, int routine, int particle) {
+        scramble(c);
+        c.a[0] = particle;
+        c.a[5] = particle + 6;
+        call(c, routine);
+    }
+
+    /** The callback of a block animation; {@code entryEnd} = the end of its queue entry. */
+    static void blockAnimation(M68k c, int routine, int entryEnd) {
+        scramble(c);
+        c.a[0] = entryEnd;
+        call(c, routine);
+    }
+
+    /** The joystick routine ($833E): may change the joystick byte $8269. */
+    static void joystick(M68k c, int routine) {
+        scramble(c);
+        c.d[0] = c.mem.read8(0x8269);
+        c.a[0] = HeroHandlers.STATE;
+        c.a[1] = 0x8346;
+        c.a[2] = routine;
+        call(c, routine);
     }
 
     /** A call of a routine that takes no register (see {@link #scramble}). */

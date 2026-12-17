@@ -1,5 +1,7 @@
 package bubba.game;
 
+import bubba.world.Actor;
+
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 
@@ -44,8 +46,8 @@ public final class Ports {
             @Override
             public void run(M68k c) {
                 GameMemory m = c.mem;
-                int o = c.a[5];
-                c.a[0] = m.read32(o + 0x54);
+                Actor o = c.mem.actor(c.a[5]);
+                c.a[0] = o.record();
                 boolean go = (m.read8(c.a[0] + 6) & 0x40) != 0;
                 if (!go) {
                     int v = m.read8(c.a[0]);
@@ -53,8 +55,8 @@ public final class Ports {
                     go = (v & 0x80) == 0;
                 }
                 if (go) {
-                    c.a[4] = m.read32(o + 0x50);
-                    m.write32(o + 0xc, m.read32(o + 0x36));
+                    c.a[4] = o.behaviourReturn();
+                    o.animation(o.animationReturn());
                 }
             }
 
@@ -210,7 +212,7 @@ public final class Ports {
             Port port = new Port() {
                 @Override
                 public void run(M68k c) {
-                    c.a[4] = r.run(ctx, new bubba.entity.LevelObject(c.mem, c.a[5]), c.a[4]);
+                    c.a[4] = r.run(ctx, c.mem.actor(c.a[5]), c.a[4]);
                 }
 
                 @Override

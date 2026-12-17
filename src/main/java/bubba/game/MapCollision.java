@@ -1,5 +1,7 @@
 package bubba.game;
 
+import bubba.world.Actor;
+
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 
@@ -19,7 +21,7 @@ final class MapCollision {
         ports.put(0xf222, new Ports.Port() {
             @Override
             public void run(M68k c) {
-                boxAttributes(c);
+                c.d[0] = boxAttributes(c.mem, c.mem.actor(c.a[5]), c.d[0], c.d[1]);
             }
 
             @Override
@@ -30,16 +32,14 @@ final class MapCollision {
     }
 
     /**
-     * 0xF222: OR of the attributes of every cell under the box at (d0, d1); for the rows above
-     * the last one only the bits $FFC1 count. Result in d0.w and $CAC8.
+     * 0xF222: OR of the attributes of every cell under the box of o at (x, y); for the rows above
+     * the last one only the bits $FFC1 count. The result is kept in $CAC8 too.
      */
-    static void boxAttributes(M68k c) {
-        GameMemory m = c.mem;
-        int o = c.a[5];
-        int x0 = (short) (c.d[0] + m.read16(o + 0x14));
-        int y0 = (short) (c.d[1] + m.read16(o + 0x16));
-        int x1 = (short) (x0 + m.read16(o + 0x18));
-        int y1 = (short) (y0 + m.read16(o + 0x1a));
+    static int boxAttributes(GameMemory m, Actor o, int x, int y) {
+        int x0 = (short) (x + o.boxX());
+        int y0 = (short) (y + o.boxY());
+        int x1 = (short) (x0 + o.boxWidth());
+        int y1 = (short) (y0 + o.boxHeight());
         int rowBytes = m.read16(0x10a48);
         int map = m.read32(0x10888), table = m.read32(0x10890);
         int a0 = map + (short) ((short) (x0 & 0xfff0) >> 3)
@@ -71,6 +71,6 @@ final class MapCollision {
             a0 += 2;
         }
         m.write16(0xcac8, d0);
-        c.d[0] = d0; // moveq #0,d0 then or.w
+        return d0; // moveq #0,d0 then or.w
     }
 }

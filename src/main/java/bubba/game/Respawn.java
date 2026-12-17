@@ -2,6 +2,8 @@ package bubba.game;
 
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
+import bubba.world.Actor;
+import bubba.world.Actors;
 
 import java.util.Map;
 
@@ -20,7 +22,6 @@ import java.util.Map;
  */
 final class Respawn {
 
-    private static final int HERO = 0x10910;
     private static final int TRIGGERS = 0x178c8;
     private static final int CURSOR_LOW = 0x17cd0, CURSOR_HIGH = 0x17cd4;
 
@@ -44,10 +45,10 @@ final class Respawn {
         add(ports, 0x10354, Respawn::killAll);
         add(ports, 0x103aa, c -> rearm(c.mem));
         add(ports, 0x10268, Respawn::window);
-        add(ports, 0x10184, c -> forward(c.mem, 0x108ce, 4, 0x160));
-        add(ports, 0x101bc, c -> forward(c.mem, 0x108ca, 2, 0x1a0));
-        add(ports, 0x101f4, c -> backward(c.mem, 0x108ce, 4, 0x160));
-        add(ports, 0x1022e, c -> backward(c.mem, 0x108ca, 2, 0x1a0));
+        add(ports, 0x10184, c -> forward(c.mem, c.mem.camera.py(), 4, 0x160));
+        add(ports, 0x101bc, c -> forward(c.mem, c.mem.camera.px(), 2, 0x1a0));
+        add(ports, 0x101f4, c -> backward(c.mem, c.mem.camera.py(), 4, 0x160));
+        add(ports, 0x1022e, c -> backward(c.mem, c.mem.camera.px(), 2, 0x1a0));
     }
 
     // ------------------------------------------------------------------ 0xCAEA
@@ -55,41 +56,41 @@ final class Respawn {
     /** 0xCAEA: Bubba, the camera and the status back at the check point, objects reloaded. */
     static void checkPoint(M68k c) {
         GameMemory m = c.mem;
-        int h = HERO;
-        int dx = m.read32(0x108ee) - m.read32(h + 2);
-        m.write32(h + 2, m.read32(h + 2) + dx);
-        m.write32(0xcada, m.read32(h + 2));
-        m.write32(0x108ca, m.read32(0x108ca) + dx);
-        int camX = m.read16(0x108ca);
-        m.write16(0x108c6, camX);
+        bubba.world.Bubba h = m.bubba;
+        int dx = m.read32(0x108ee) - h.x();
+        h.x(h.x() + dx);
+        m.write32(0xcada, h.x());
+        m.camera.x(m.camera.x() + dx);
+        int camX = m.camera.px();
+        m.camera.lastPx(camX);
         m.write16(0x828a, camX >>> 4);
         int y = m.read32(0x108f2);
-        m.write32(h + 6, y);
+        h.y(y);
         m.write32(0xcade, y);
         int camY = y - 0x900000;
-        m.write32(0x108ce, camY);
-        m.write16(0x108c8, camY >>> 16);
+        m.camera.y(camY);
+        m.camera.lastPy(camY >>> 16);
         m.write16(0x828c, (camY >>> 16 & 0xffff) >>> 4);
         m.write32(0x828e, 0);
         m.write16(0x8292, 0);
         m.write32(0x8264, 0);
-        m.write32(0x108d2, 0);
-        m.write32(0x108d6, 0);
+        m.camera.vx(0);
+        m.camera.dyLong(0);
         m.write16(0x51bc, 0);
-        m.write16(h + 0x14, 0xfff0);
-        m.write16(h + 0x16, 0xffc0);
-        m.write16(h + 0x18, 0x20);
-        m.write16(h + 0x1a, 0x40);
-        m.write32(h + 0x60, 0x10000);
-        m.write32(h + 0x2c, m.read32(h + 0x60));
-        m.write32(h + 0x5c, 0xe400);
-        m.write16(h + 0x3a, 0);
-        m.write32(h + 0x28, 0);
-        m.write8(h + 0x72, 0xff);
-        m.write8(h + 0x74, 0);
-        m.write8(h + 0x56, 0xff);
-        m.write16(h + 0xfa, 0);
-        m.write16(h + 0x68, 0);
+        h.boxX(0xfff0);
+        h.boxY(0xffc0);
+        h.boxWidth(0x20);
+        h.boxHeight(0x40);
+        h.climbSpeed(0x10000);
+        h.vy(h.climbSpeed());
+        h.gravity(0xe400);
+        h.timer(0);
+        h.vx(0);
+        h.onGround(0xff);
+        h.slowed(0);
+        h.holdsStix(0xff);
+        m.stix.flags(0);
+        h.lastContacts(0);
         m.write8(0x8e26, 0xff);
         m.write8(0x8e2a, 0xff);
         m.write32(0x10ac6, 0xffff0000);
@@ -100,7 +101,7 @@ final class Respawn {
         for (int i = 0; i < 14; i++) { // $10AD2-$10B09
             m.write32(0x10ad2 + 4 * i, 0);
         }
-        m.write32(0x1090a, 0);
+        m.cameraLimits.shake(0);
         m.write16(0x1090e, 0);
         m.write8(0x1112e, 0);
         m.write8(0x1112f, 0);
@@ -149,11 +150,11 @@ final class Respawn {
         m.write16(rec + 2, 0x7fff);
         m.write16(rec + 4, 0);
         killAll(c);
-        for (int i = 0; i < 32; i++) {
-            m.write16(0x17ed8 + i * 0xba, 0);
+        for (int i = 0; i < Actors.SMALL_COUNT; i++) {
+            m.actor(Actors.SMALL + i * Actor.SIZE).state(0);
         }
-        for (int i = 0; i < 16; i++) {
-            m.write16(0x1a0ba + i * 0xba, 0);
+        for (int i = 0; i < Actors.BIG_COUNT; i++) {
+            m.actor(Actors.BIG + i * Actor.SIZE).state(0);
         }
         for (int i = 0; i < 40; i++) {
             m.write16(0x1961a + i * 0x44, 0);
@@ -211,9 +212,9 @@ final class Respawn {
         m.write32(CURSOR_HIGH, TRIGGERS + 4);
         boolean vertical = m.read16(0x178c6) == 0;
         if (vertical) {
-            forward(m, 0x108ce, 4, 0x160);
+            forward(m, m.camera.py(), 4, 0x160);
         } else {
-            forward(m, 0x108ca, 2, 0x1a0);
+            forward(m, m.camera.px(), 2, 0x1a0);
         }
         m.write32(CURSOR_HIGH, m.read32(CURSOR_LOW) - 4);
         int flag = vertical ? 0x8266 : 0x8264;
@@ -224,7 +225,7 @@ final class Respawn {
 
     /** 0x10184 / 0x101BC: cursors moved forward to camera - $40 and camera + span. */
     static void forward(GameMemory m, int cam, int field, int span) {
-        short low = (short) (m.read16(cam) - 0x40);
+        short low = (short) (cam - 0x40);
         m.write32(CURSOR_LOW, skipForward(m, m.read32(CURSOR_LOW), low, field) - 4);
         m.write32(CURSOR_HIGH, skipForward(m, m.read32(CURSOR_HIGH), (short) (low + span), field) - 8);
     }
@@ -241,7 +242,7 @@ final class Respawn {
 
     /** 0x101F4 / 0x1022E: the same, backwards. */
     static void backward(GameMemory m, int cam, int field, int span) {
-        short low = (short) (m.read16(cam) - 0x40);
+        short low = (short) (cam - 0x40);
         m.write32(CURSOR_LOW, skipBackward(m, m.read32(CURSOR_LOW), low, field) + 4);
         m.write32(CURSOR_HIGH, skipBackward(m, m.read32(CURSOR_HIGH), (short) (low + span), field));
     }

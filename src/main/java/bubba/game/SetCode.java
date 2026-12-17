@@ -1,5 +1,7 @@
 package bubba.game;
 
+import bubba.world.Actor;
+
 import static bubba.game.Regs.*;
 
 import bubba.cpu.GameMemory;
@@ -299,7 +301,7 @@ final class SetCode {
             c.d[3] = d3;
             c.a[3] = a3;
             c.a[5] = 0x10910;
-            ObjectLoop.effect(c.mem, 0x10910, 0x8c);
+            ObjectLoop.effect(c.mem, c.mem.bubba, 0x8c);
             d2 = c.d[2];
             d3 = c.d[3];
             a3 = c.a[3];
@@ -423,13 +425,13 @@ final class SetCode {
                 });
                 add(m, 0x1302e, c -> {
                     GameMemory g = c.mem;
-                    int o = c.a[5];
-                    boolean still = g.read32(o + 0x28) == 0;
-                    boolean bounced = g.read8(o + 0x64) != 0;
-                    int speed = g.read32(o + 0x44);
+                    Actor o = c.mem.actor(c.a[5]);
+                    boolean still = o.vx() == 0;
+                    boolean bounced = o.landed() != 0;
+                    int speed = o.varLong();
                     stage2Bounce(g, o);
                     if (still) {
-                        boolean left = (g.read8(o + 0x30) & 0x80) != 0;
+                        boolean left = (o.facing() & 0x80) != 0;
                         c.a[0] = left ? 0x12fca : 0x12fac;
                         c.d[0] = left ? 0xfffa : 6;
                     }
@@ -445,14 +447,14 @@ final class SetCode {
                 add(m, 0x15f40, SetCode::scriptCheckPort); // protection: script a4 - 1 unless the checksum matches
                 add(m, 0x144e6, c -> {
                     Calls.call(c, 0x15f06);
-                    int speed = c.mem.read16(c.a[5] + 0x44);
-                    int direction = stage2NewDirection(c.mem, c.a[5]);
+                    int speed = c.mem.actor(c.a[5]).var();
+                    int direction = stage2NewDirection(c.mem, c.mem.actor(c.a[5]));
                     c.d[0] = sw(c.d[0], (speed >>> 5) | (speed << 11)) ^ 0xff;
                     c.d[1] = sw(c.d[1], direction);
                 });
                 add(m, 0x14440, c -> { // vx = +$44, vy = -2
-                    c.mem.write16(c.a[5] + 0x28, c.mem.read16(c.a[5] + 0x44));
-                    c.mem.write16(c.a[5] + 0x2c, 0xfffe);
+                    c.mem.actor(c.a[5]).pvx(c.mem.actor(c.a[5]).var());
+                    c.mem.actor(c.a[5]).pvy(0xfffe);
                 });
             }
             case "3" -> {
@@ -465,7 +467,7 @@ final class SetCode {
                 add(m, 0x15836, SetCode::scriptCheckPort);
                 add(m, 0x1430e, c -> {
                     GameMemory g = c.mem;
-                    int o = c.a[5];
+                    Actor o = c.mem.actor(c.a[5]);
                     int list = g.read32(0x10aac);
                     int n = g.read16(list);
                     int found = stage3NearB7(g, o);
@@ -477,30 +479,30 @@ final class SetCode {
                         }
                         return;
                     }
-                    int other = g.read32(list + 2 + 4 * found);
-                    int dx = distanceX(g, other, o);
+                    Actor other = g.actor(g.read32(list + 2 + 4 * found));
+                    int dx = distanceX(other, o);
                     c.d[0] = 0xffff;
                     c.d[1] = sw(c.d[1], dx - 2);
                     c.a[0] = list + 2 + 4 * (found + 1);
-                    c.a[1] = other;
+                    c.a[1] = other.address;
                     if (dx - 2 <= 0) {
                         c.a[2] = 0x14348;
                     }
                 });
-                add(m, 0x144ae, c -> c.mem.write32(c.a[5] + 0x44, c.mem.read32(c.a[5] + 0x2c)));
+                add(m, 0x144ae, c -> c.mem.actor(c.a[5]).varLong(c.mem.actor(c.a[5]).vy()));
                 add(m, 0x1457e, c -> {
-                    if (stage3Timer(c.mem, c.a[5])) {
+                    if (stage3Timer(c.mem, c.mem.actor(c.a[5]))) {
                         randomRegs(c);
                         c.d[1] = sw(c.d[1], (c.d[1] & 0xf) + 0x10);
                     }
                 });
                 add(m, 0x137d0, c -> { // at the camera: x = $11142 + $90, y = $11146
                     c.d[0] = sw(c.d[0], c.mem.read16(0x11142) + 0x90);
-                    c.mem.write16(c.a[5] + 2, c.d[0]);
-                    c.mem.write16(c.a[5] + 6, c.mem.read16(0x11146));
+                    c.mem.actor(c.a[5]).px(c.d[0]);
+                    c.mem.actor(c.a[5]).py(c.mem.read16(0x11146));
                 });
                 add(m, 0x13616, c -> {
-                    int up = stage3RandomJump(c.mem, c.a[5]);
+                    int up = stage3RandomJump(c.mem, c.mem.actor(c.a[5]));
                     randomRegs(c);
                     c.d[0] = sw(c.d[0], up);
                     c.d[1] = -(((c.d[1] >>> 16) << 2) + 0xc0000);
@@ -523,7 +525,7 @@ final class SetCode {
                     c.d[1] = sw(c.d[1], 0xffff);
                 });
                 add(m, 0x156de, c -> {
-                    stage3RandomSpeed(c.mem, c.a[5]);
+                    stage3RandomSpeed(c.mem, c.mem.actor(c.a[5]));
                     randomRegs(c);
                     c.d[0] = sw(c.d[0], c.d[0] & 0xf);
                     c.d[1] = sw(c.d[1], (byte) ((c.d[1] & 0x1f) - 0x10));
@@ -539,9 +541,9 @@ final class SetCode {
                 });
                 add(m, 0x14218, c -> {
                     GameMemory g = c.mem;
-                    c.d[0] = sw(c.d[0], g.read16(0x10912) - 0x22 - g.read16(c.a[5] + 2));
-                    c.d[1] = sw(c.d[1], g.read16(0x10916) - 0x34 - g.read16(c.a[5] + 6));
-                    c.a[4] = stage3Aim(g, c.a[5]);
+                    c.d[0] = sw(c.d[0], g.bubba.px() - 0x22 - g.actor(c.a[5]).px());
+                    c.d[1] = sw(c.d[1], g.bubba.py() - 0x34 - g.actor(c.a[5]).py());
+                    c.a[4] = stage3Aim(g, c.mem.actor(c.a[5]));
                 });
                 add(m, 0x142aa, c -> stixOnPort(c, true));
             }
@@ -558,8 +560,8 @@ final class SetCode {
                 add(m, 0x131c6, c -> stage4Surface(c, c.a[0]));
                 add(m, 0x12614, c -> {
                     GameMemory g = c.mem;
-                    int o = c.a[5];
-                    if (g.read8(o + 0x6c) != 0) {
+                    Actor o = c.mem.actor(c.a[5]);
+                    if (o.mark6c() != 0) {
                         return;
                     }
                     int cell = cellOffset(g, o);
@@ -584,8 +586,8 @@ final class SetCode {
                 });
                 add(m, 0x1316c, c -> stixOnPort(c, false));
                 add(m, 0x1315e, c -> {
-                    c.mem.write32(c.a[5] + 2, c.mem.read32(0x1098a));
-                    c.mem.write32(c.a[5] + 6, c.mem.read32(0x1098e));
+                    c.mem.actor(c.a[5]).x(c.mem.stix.x());
+                    c.mem.actor(c.a[5]).y(c.mem.stix.y());
                 });
             }
             default -> {
@@ -677,8 +679,8 @@ final class SetCode {
                 m.write8(0x12c4e + i, 0);
             }
         }
-        m.write32(0x10906, m.read32(0x10906) - 0x1e00000);
-        m.write32(0x10906 - 0x28, m.read32(0x10906 - 0x28) - 0x1e00000);
+        m.cameraLimits.maxY(m.cameraLimits.maxY() - 0x1e00000);
+        m.camera.bubbaMaxY(m.camera.bubbaMaxY() - 0x1e00000);
         int map = m.read32(0x10888);
         m.write32(0x10b0c, map);
         m.write32(0x10b10, map + 0x2148);
@@ -686,24 +688,24 @@ final class SetCode {
     }
 
     /** $1302E: object native: bouncing, speed kept in +$44. */
-    static void stage2Bounce(GameMemory m, int obj) {
-        if (m.read32(obj + 0x28) == 0) {
-            int v = ~m.read8(obj + 0x30) & 0xff;
-            m.write8(obj + 0x30, v);
+    static void stage2Bounce(GameMemory m, Actor obj) {
+        if (obj.vx() == 0) {
+            int v = ~obj.facing() & 0xff;
+            obj.facing(v);
             boolean left = (v & 0x80) != 0;
-            m.write32(obj + 0xc, left ? 0x12fca : 0x12fac);
-            m.write16(obj + 0x34, 0);
-            m.write16(obj + 0x28, left ? -6 : 6);
-            m.write32(obj + 0x2c, 0xfffc0000);
+            obj.animation(left ? 0x12fca : 0x12fac);
+            obj.animationTimer(0);
+            obj.pvx(left ? -6 : 6);
+            obj.vy(0xfffc0000);
         }
-        if (m.read8(obj + 0x64) != 0) {
-            int speed = m.read32(obj + 0x44);
+        if (obj.landed() != 0) {
+            int speed = obj.varLong();
             if (speed > 0x10000) {
                 int up = -speed;
-                m.write32(obj + 0x2c, up - (up >> 2));
+                obj.vy(up - (up >> 2));
             }
         }
-        m.write32(obj + 0x44, m.read32(obj + 0x2c));
+        obj.varLong(obj.vy());
     }
 
     /**
@@ -711,13 +713,13 @@ final class SetCode {
      * and 6); +$46 = it, +$44 = its speed word from the table $14514. The original loops while
      * the direction is the last one (+$46), on unchanged memory: computed once here.
      */
-    static int stage2NewDirection(GameMemory m, int obj) {
-        int direction = m.read16(obj + 0x44) & 0xe;
+    static int stage2NewDirection(GameMemory m, Actor obj) {
+        int direction = obj.var() & 0xe;
         if (direction >= 0xc) {
             direction -= 8;
         }
-        m.write16(obj + 0x46, direction);
-        m.write16(obj + 0x44, m.read16(0x14514 + direction));
+        obj.var2(direction);
+        obj.var(m.read16(0x14514 + direction));
         return direction;
     }
 
@@ -739,7 +741,7 @@ final class SetCode {
     /** Stage 3, $11376: level start; callback $12D26 started. */
     static int stage3LevelStart(GameMemory m, int dest) {
         m.write16(0x10ac4, 0x19);
-        m.write16(0x12d26 - 0x242c, 0x10);
+        m.cameraLimits.minPx(0x10);
         return startCallback(m, 0x12d26, dest);
     }
 
@@ -788,11 +790,9 @@ final class SetCode {
             a[3] = a[2] + 0x28 + (short) d[0];
             d[1] = sw(d[1], d[1] - d[2]);
             a[2] += (short) d[2];
-            a[0] = 0x1090a;
             a[1] = 0x12e90;
             d[0] = sw(d[0], m.read16(a[1]));
-            m.write8(a[0]++, 0);
-            m.write8(a[0]++, m.read8(a[2] + (short) d[0]));
+            m.cameraLimits.shakeX(m.read8(a[2] + (short) d[0]));
             d[0] = sw(d[0], d[0] + 1);
             if ((short) d[0] >= (short) d[1]) {
                 d[0] = 0;
@@ -805,11 +805,11 @@ final class SetCode {
             if ((v & 0x8000) == 0) {
                 d[0] = 0;
             }
-            m.write16(a[0], d[0]);
-            a[0] += 2;
+            m.cameraLimits.shakeY(d[0]);
+            a[0] = 0x1090e;
             d[0] = sw(d[0], -d[0]);
-            m.write16(a[0], d[0]);
-            m.write8(a[0] - 0x4c, 0xff);
+            m.write16(0x1090e, d[0]);
+            m.write8(0x108c2, 0xff);
         }
         a[2] = 0x12ea6;
         if (m.read16(a[2]) == 0) {
@@ -880,8 +880,8 @@ final class SetCode {
     }
 
     /** |x of a - x of b| as a word (neg.w keeps -$8000). */
-    private static int distanceX(GameMemory m, int a, int b) {
-        int dx = (short) (m.read16(a + 2) - m.read16(b + 2));
+    private static int distanceX(Actor a, Actor b) {
+        int dx = (short) (a.px() - b.px());
         return dx < 0 ? (short) -dx : dx;
     }
 
@@ -890,18 +890,18 @@ final class SetCode {
      * object's script +$C becomes $14348. Only the first $B7 object is looked at (the original
      * clears its loop counter). Returns its index in the list, -1 if none.
      */
-    static int stage3NearB7(GameMemory m, int obj) {
-        m.write8(obj + 0x44, 0);
+    static int stage3NearB7(GameMemory m, Actor obj) {
+        obj.varByte(0);
         int list = m.read32(0x10aac);
         int n = m.read16(list);
         for (int i = 0; i < n; i++) {
-            int other = m.read32(list + 2 + 4 * i);
-            if (m.read16(other + 0x5c) != 0xb7) {
+            Actor other = m.actor(m.read32(list + 2 + 4 * i));
+            if (other.type() != 0xb7) {
                 continue;
             }
-            if (distanceX(m, other, obj) - 2 <= 0) {
-                m.write8(obj + 0x44, 0xff);
-                m.write32(other + 0xc, 0x14348);
+            if (distanceX(other, obj) - 2 <= 0) {
+                obj.varByte(0xff);
+                other.animation(0x14348);
             }
             return i;
         }
@@ -920,29 +920,29 @@ final class SetCode {
      * down and at 0 +$47 = +$30 and +$46 is set; otherwise +$46 cleared. Returns true when a
      * random number was drawn.
      */
-    static boolean stage3Timer(GameMemory m, int obj) {
-        if ((byte) m.read8(obj + 0x46) <= 0) {
-            int t = (byte) m.read8(obj + 0x45) - 1;
-            m.write8(obj + 0x45, t);
+    static boolean stage3Timer(GameMemory m, Actor obj) {
+        if ((byte) obj.var2Byte() <= 0) {
+            int t = (byte) obj.var1Byte() - 1;
+            obj.var1Byte(t);
             if (t > 0) {
-                m.write8(obj + 0x46, 0);
+                obj.var2Byte(0);
                 return false;
             }
         }
         random(m);
-        m.write8(obj + 0x45, (m.read32(RND) & 0xf) + 0x10);
-        if ((byte) m.read8(obj + 0x46) > 0) {
-            m.write8(obj + 0x46, 0);
+        obj.var1Byte((m.read32(RND) & 0xf) + 0x10);
+        if ((byte) obj.var2Byte() > 0) {
+            obj.var2Byte(0);
             return true;
         }
-        int n = (byte) (m.read8(obj + 0x44) - 1);
-        m.write8(obj + 0x44, n);
+        int n = (byte) (obj.varByte() - 1);
+        obj.varByte(n);
         if (n < 0) {
-            m.write8(obj + 0x46, 0);
+            obj.var2Byte(0);
             return true;
         }
-        m.write8(obj + 0x47, m.read8(obj + 0x30));
-        m.write8(obj + 0x46, 0xff);
+        obj.var3Byte(obj.facing());
+        obj.var2Byte(0xff);
         return true;
     }
 
@@ -950,19 +950,19 @@ final class SetCode {
      * $13616: random jump: vx = ±(random & +$44), vy = -($90 + random & $1F), +$98 / +$94 =
      * ±(the random's upper word * 4 + $C0000). Returns vy.
      */
-    static int stage3RandomJump(GameMemory m, int obj) {
+    static int stage3RandomJump(GameMemory m, Actor obj) {
         int r0 = random(m);
         int r1 = m.read32(RND);
-        int vx = r1 & m.read16(obj + 0x44);
+        int vx = r1 & obj.var();
         if ((short) r0 < 0) {
             vx = -vx;
         }
-        m.write16(obj + 0x28, vx);
+        obj.pvx(vx);
         int vy = -((r0 & 0x1f) + 0x90);
-        m.write16(obj + 0x2c, vy);
+        obj.pvy(vy);
         int reach = ((r1 >>> 16) << 2) + 0xc0000; // clr.w, swap, lsl.l #2, addi.l
-        m.write32(obj + 0x98, reach);
-        m.write32(obj + 0x94, -reach);
+        obj.maxVy(reach);
+        obj.minVy(-reach);
         return vy;
     }
 
@@ -972,23 +972,23 @@ final class SetCode {
             int list = m.read32(head);
             int n = m.read16(list);
             for (int i = 0; i < n; i++) {
-                m.write8(m.read32(list + 2 + 4 * i) + 0x63, 0);
+                m.actor(m.read32(list + 2 + 4 * i)).kept(0);
             }
         }
     }
 
     /** $156DE: random speed: vx = (random & $1F) - $10, vy = random & $F. */
-    static void stage3RandomSpeed(GameMemory m, int obj) {
+    static void stage3RandomSpeed(GameMemory m, Actor obj) {
         int r0 = random(m);
         int r1 = m.read32(RND);
-        m.write16(obj + 0x28, (byte) ((r1 & 0x1f) - 0x10));
-        m.write16(obj + 0x2c, r0 & 0xf);
+        obj.pvx((byte) ((r1 & 0x1f) - 0x10));
+        obj.pvy(r0 & 0xf);
     }
 
     /** $14218: the table of the quarter where Bubba is, seen from the object. */
-    static int stage3Aim(GameMemory m, int obj) {
-        boolean left = (short) (m.read16(0x10912) - 0x22 - m.read16(obj + 2)) < 0;
-        boolean up = (short) (m.read16(0x10916) - 0x34 - m.read16(obj + 6)) < 0;
+    static int stage3Aim(GameMemory m, Actor obj) {
+        boolean left = (short) (m.bubba.px() - 0x22 - obj.px()) < 0;
+        boolean up = (short) (m.bubba.py() - 0x34 - obj.py()) < 0;
         if (left) {
             return up ? 0x141e8 : 0x141f4;
         }
@@ -999,24 +999,23 @@ final class SetCode {
      * Stage 3 $142AA / stage 5 $1316C: Stix ($10988) put on the object (its position, and in
      * stage 3 its speed; stage 5: speed 0), the object's image cleared.
      */
-    static void stixOn(GameMemory m, int obj, boolean keepSpeed) {
-        int st = 0x10988;
-        m.write16(st + 0xa, (short) m.read16(obj + 0xa) >> 1);
-        m.write32(st + 2, m.read32(obj + 2));
-        m.write32(st + 6, m.read32(obj + 6));
-        m.write32(st + 0x28, keepSpeed ? m.read32(obj + 0x28) : 0);
-        m.write32(st + 0x2c, keepSpeed ? m.read32(obj + 0x2c) : 0);
-        m.write16(st + 0x9c, 4);
-        m.write8(st + 0x83, m.read8(st + 0x83) & ~2);
-        m.write8(st + 0x9c, 0);
-        m.write32(st + 0x44, 0);
-        m.write16(obj + 0xa, 0xffff);
+    static void stixOn(GameMemory m, Actor obj, boolean keepSpeed) {
+        m.stix.direction((short) obj.sprite() >> 1);
+        m.stix.x(obj.x());
+        m.stix.y(obj.y());
+        m.stix.vx(keepSpeed ? obj.vx() : 0);
+        m.stix.vy(keepSpeed ? obj.vy() : 0);
+        m.stix.phaseState(4);
+        m.stix.solidity(m.stix.solidity() & ~2);
+        m.stix.phaseStateHigh(0);
+        m.stix.target(0);
+        obj.sprite(0xffff);
     }
 
     /** Adapter of {@link #stixOn}: a0 = $10988, d0.w = the image / 2. */
     private static void stixOnPort(M68k c, boolean keepSpeed) {
-        int image = (short) c.mem.read16(c.a[5] + 0xa) >> 1;
-        stixOn(c.mem, c.a[5], keepSpeed);
+        int image = (short) c.mem.actor(c.a[5]).sprite() >> 1;
+        stixOn(c.mem, c.mem.actor(c.a[5]), keepSpeed);
         c.a[0] = 0x10988;
         c.d[0] = sw(c.d[0], image);
     }
@@ -1026,7 +1025,7 @@ final class SetCode {
     /** Stage 4, $12566: level start; callback $12586 started. */
     static int stage4Start(GameMemory m, int dest) {
         m.write8(0x12586 + 0x71, 0);
-        m.write16(0x12586 - 0x1c8c, 0x10);
+        m.cameraLimits.minPx(0x10);
         return startCallback(m, 0x12586, dest);
     }
 
@@ -1069,10 +1068,10 @@ final class SetCode {
     }
 
     /** The offset in the map $10888 of the cell under the object (as the original computes it: mulu, then a word add). */
-    private static int cellOffset(GameMemory m, int obj) {
-        int row = ((short) m.read16(obj + 6) >> 4) & 0xffff;
+    private static int cellOffset(GameMemory m, Actor obj) {
+        int row = ((short) obj.py() >> 4) & 0xffff;
         int product = row * m.read16(0x10a48); // mulu.w
-        int column = (((short) m.read16(obj + 2) >> 4) * 2) & 0xffff;
+        int column = (((short) obj.px() >> 4) * 2) & 0xffff;
         return sw(product, product + column);
     }
 
@@ -1080,14 +1079,14 @@ final class SetCode {
      * $12614: unless already set, +$6C of the object = $FF when the map cell under its
      * position has one of the attribute bits $31 (tables $10888 / $10890, as the game reads them).
      */
-    static void stage4UnderBlock(GameMemory m, int obj) {
-        if (m.read8(obj + 0x6c) != 0) {
+    static void stage4UnderBlock(GameMemory m, Actor obj) {
+        if (obj.mark6c() != 0) {
             return;
         }
         int cell = cellOffset(m, obj);
         int block = m.read16(m.read32(0x10888) + cell);
         int attributes = 0x31 & m.read16(m.read32(0x10890) + sw(cell, block));
-        m.write8(obj + 0x6c, attributes != 0 ? 0xff : 0);
+        obj.mark6c(attributes != 0 ? 0xff : 0);
     }
 
     /**
@@ -1265,8 +1264,8 @@ final class SetCode {
 
     /** Stage 5, $123AA: respawn: the work bytes, the block pointers, the palette, the check. */
     static void stage5Respawn(GameMemory m, int returnSlot) {
-        m.write32(0x108fa, m.read32(0x1114a));
-        m.write32(0x108fa + 8, m.read32(0x1114e));
+        m.cameraLimits.minX(m.read32(0x1114a));
+        m.cameraLimits.maxX(m.read32(0x1114e));
         int base = 0x10a66;
         m.write8(base, 0);
         m.write8(base + 0x22ec, 0);
@@ -1469,7 +1468,7 @@ final class SetCode {
         a[0] = 0x12bb0;
         a[1] = 0x12b04;
         a[2] = 0x12b0e;
-        d[0] = sw(d[0], g.read16(0x10912));
+        d[0] = sw(d[0], g.bubba.px());
         while (true) {
             int lim = (short) g.read16(a[1]);
             a[1] += 2;

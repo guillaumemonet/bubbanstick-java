@@ -1,5 +1,7 @@
 package bubba.game;
 
+import bubba.world.Actor;
+
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 
@@ -28,27 +30,26 @@ final class BigObjects {
         GameMemory m = c.mem;
         int n = m.read16(LIST);
         for (int i = 0; i < n; i++) { // bra to the dbra: n objects
-            one(c, m, m.read32(LIST + 2 + 4 * i));
+            one(c, m, m.actor(m.read32(LIST + 2 + 4 * i)));
         }
     }
 
-    private static void one(M68k c, GameMemory m, int o) {
-        if ((m.read8(o + 0x6e) & 0x08) != 0) {
-            m.write32(o + 0x28, 0);
-            m.write32(o + 0x2c, 0);
+    private static void one(M68k c, GameMemory m, Actor o) {
+        if ((o.triggerFlags() & 0x08) != 0) {
+            o.vx(0);
+            o.vy(0);
         } else {
             while (true) {
-                m.write8(o + 0x8b, m.read8(o + 0x8b) + 2);
+                o.phase(o.phase() + 2);
                 m.write8(JUMPED, 0);
-                if (m.read32(o + 0x10) <= 0) {
+                if (o.behaviour() <= 0) {
                     break;
                 }
-                c.a[5] = o;
-                BehaviourPort.engineBig(c);
+                BehaviourPort.engineBig(c, o);
                 if (m.read8(JUMPED) == 0) {
                     break;
                 }
-                int f = m.read8(o + 0x6e);
+                int f = o.triggerFlags();
                 if ((f & 0x40) != 0) {
                     kill(c, m, o);
                     return;
@@ -56,41 +57,36 @@ final class BigObjects {
                 if ((f & 0x20) == 0) {
                     continue;
                 }
-                f = m.read8(o + 0x6e);
+                f = o.triggerFlags();
                 if ((f & 0x10) != 0) {
-                    m.write8(o + 0x6e, f & ~0x10);
+                    o.triggerFlags(f & ~0x10);
                 } else {
-                    m.write8(o + 0x6e, f & ~0x20);
+                    o.triggerFlags(f & ~0x20);
                 }
-                int act = m.read16(o + 0x70);
+                int act = o.triggerAction();
                 if (act == 0x2c) {
-                    m.write8(o + 0x6e, m.read8(o + 0x6e) & ~0x80);
+                    o.triggerFlags(o.triggerFlags() & ~0x80);
                 }
                 if (act == 0x14) {
-                    m.write8(o + 0x6e, m.read8(o + 0x6e) | 0x40);
+                    o.triggerFlags(o.triggerFlags() | 0x40);
                 }
                 swap(m, o);
                 return;
             }
-            m.write16(o + 0x86, m.read16(o + 0x02) - m.read16(0x10912));
-            m.write16(o + 0x88, m.read16(o + 0x06) - m.read16(0x10916));
+            o.dx(o.px() - m.bubba.px());
+            o.dy(o.py() - m.bubba.py());
             AnimPort.run(c, o);
         }
         // 0xF0EA: trigger zones
-        int f = m.read8(o + 0x6e);
+        int f = o.triggerFlags();
         if ((f & 0x80) != 0) {
             return;
         }
-        int act = m.read16(o + 0x70);
+        int act = o.triggerAction();
         if ((f & 0x20) != 0 && act == 0x20) {
             return;
         }
-        c.d[0] = (c.d[0] & 0xffff0000) | m.read16(o + 0x02);
-        c.d[1] = (c.d[1] & 0xffff0000) | m.read16(o + 0x06);
-        c.a[2] = m.read32(o + 0x54);
-        c.a[5] = o;
-        Calls.call(c, 0x103d8);
-        if (c.z) {
+        if (!ObjectLife.zones(m, o.record(), o)) {
             switch (act) {
                 case 0x24 -> clear(m, o, 0x08);
                 case 0x34 -> set(m, o, 0x08);
@@ -105,7 +101,7 @@ final class BigObjects {
             return;
         }
         switch (act) { // jump table 0xF182
-            case 0x00 -> m.write8(o + 0x6e, m.read8(o + 0x6e) ^ 0x08);
+            case 0x00 -> o.triggerFlags(o.triggerFlags() ^ 0x08);
             case 0x04, 0x10, 0x28 -> set(m, o, 0x20);
             case 0x08, 0x14 -> set(m, o, 0xa0);
             case 0x0c -> kill(c, m, o);
@@ -126,33 +122,33 @@ final class BigObjects {
         }
     }
 
-    private static void set(GameMemory m, int o, int bits) {
-        m.write8(o + 0x6e, m.read8(o + 0x6e) | bits);
+    private static void set(GameMemory m, Actor o, int bits) {
+        o.triggerFlags(o.triggerFlags() | bits);
     }
 
-    private static void clear(GameMemory m, int o, int bits) {
-        m.write8(o + 0x6e, m.read8(o + 0x6e) & ~bits);
+    private static void clear(GameMemory m, Actor o, int bits) {
+        o.triggerFlags(o.triggerFlags() & ~bits);
     }
 
     /** 0xF176. */
-    private static void kill(M68k c, GameMemory m, int o) {
-        m.write8(o + 0x01, 4);
+    private static void kill(M68k c, GameMemory m, Actor o) {
+        o.kind(4);
         ObjectLoop.destroyLater(m, o);
     }
 
     /** 0xF150: exchange the two states, the new one starts. */
-    private static void swap(GameMemory m, int o) {
-        int d0 = m.read32(o + 0x72), d1 = m.read32(o + 0x76), d2 = m.read32(o + 0x7a);
-        int d3 = m.read32(o + 0x7e), d4 = m.read32(o + 0x82);
+    private static void swap(GameMemory m, Actor o) {
+        int d0 = o.otherAnimation(), d1 = o.otherBehaviour(), d2 = o.other7a();
+        int d3 = o.other7e(), d4 = o.flagsLong();
         d4 = (d4 << 16) | (d4 >>> 16);
-        m.write32(o + 0x72, d2);
-        m.write32(o + 0x76, d3);
-        m.write32(o + 0x7a, d0);
-        m.write32(o + 0x7e, d1);
-        m.write32(o + 0x82, d4);
-        m.write32(o + 0x0c, d2);
-        m.write32(o + 0x10, d3);
-        m.write16(o + 0x34, 0);
-        m.write16(o + 0x4e, 0);
+        o.otherAnimation(d2);
+        o.otherBehaviour(d3);
+        o.other7a(d0);
+        o.other7e(d1);
+        o.flagsLong(d4);
+        o.animation(d2);
+        o.behaviour(d3);
+        o.animationTimer(0);
+        o.step(0);
     }
 }

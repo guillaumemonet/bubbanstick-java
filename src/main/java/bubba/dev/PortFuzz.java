@@ -41,7 +41,13 @@ public final class PortFuzz {
         for (int t = 0; t < trials; t++) {
             m.restore(base);
             c.restoreRegisters(regs);
-            if (routine >= 0xa318 && routine < 0xbea8) {
+            if (routine == 0x9fd8) { // always for Bubba and his work area
+                c.a[0] = 0xbda6;
+                c.a[1] = 0x10910;
+            } else if (routine == 0xd850) { // every caller passes Bubba
+                setup(m, rnd);
+                c.a[5] = 0x10910;
+            } else if (routine >= 0xa318 && routine < 0xbea8) {
                 setupHero(c, m, rnd, routine);
             } else if (routine >= 0x11000 && routine != 0x12c18) { // an object native: flags, held object
                 int n = m.read16(0x17514);
@@ -239,7 +245,8 @@ public final class PortFuzz {
             m.write8(carrier + 0x9c, r.nextInt(2));
         }
         int[] p44 = {0, s + 0x28, s + 0x2c, carrier};
-        m.write32(s + 0x44, p44[r.nextInt(4)]);
+        boolean thrown = m.read16(s + 0x9c) < 4; // then always one of the two speeds
+        m.write32(s + 0x44, p44[thrown ? 1 + r.nextInt(2) : r.nextInt(4)]);
         m.write32(0xbf14, r.nextBoolean() ? 0 : carrier);
         m.write32(s + 0xc, (r.nextBoolean() ? 0xbfb4 : 0xbfc4) + 2 * r.nextInt(8));
         m.write16(s + 0xa, r.nextInt(16));

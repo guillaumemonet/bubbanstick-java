@@ -44,10 +44,6 @@ final class BlockAnims {
         GameMemory m = c.mem;
         int count = m.read16(QUEUE);
         int e = QUEUE + 2;
-        c.a[1] = QUEUE;
-        c.a[3] = 0xdff050;
-        c.a[4] = 0xdff054;
-        c.a[5] = 0xdff058;
         for (int left = count - 1; left >= 0; left--) {
             while ((short) m.read16(e) <= 0) {
                 e += 0x16;
@@ -68,31 +64,14 @@ final class BlockAnims {
             }
             m.write16(e, delay);
             int d1 = frame * m.read16(e + 8);
-            c.d[0] = 0xffff0000 | left;
-            c.d[1] = d1;
-            c.d[2] = (c.d[2] & 0xffff0000) | delay;
             if ((short) m.read16(e + 10) < 0) {
                 int routine = -m.read32(e + 10);
-                c.a[0] = e + 0x16;
-                c.a[1] = QUEUE;
-                c.a[2] = routine;
-                c.a[3] = 0xdff050;
-                c.a[4] = 0xdff054;
-                c.a[5] = 0xdff058;
-                Calls.call(c, routine); // movem d0/a0-a1/a3-a5 around it
-                c.d[0] = 0xffff0000 | left;
-                c.a[0] = e + 0x16;
-                c.a[1] = QUEUE;
-                c.a[3] = 0xdff050;
-                c.a[4] = 0xdff054;
-                c.a[5] = 0xdff058;
+                Calls.blockAnimation(c, routine, e + 0x16);
             } else {
                 int src = d1 + m.read32(e + 10);
                 int dst = m.read32(e + 14);
                 m.write32(e + 14, dst + (short) m.read16(e + 18));
                 blit(m, src, dst, m.read16(e + 20));
-                c.d[1] = src;
-                c.a[2] = dst + (short) m.read16(e + 18);
             }
             e += 0x16;
         }

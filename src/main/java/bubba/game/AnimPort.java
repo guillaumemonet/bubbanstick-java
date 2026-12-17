@@ -1,5 +1,7 @@
 package bubba.game;
 
+import bubba.world.Actor;
+
 import bubba.cpu.GameMemory;
 import bubba.cpu.M68k;
 
@@ -17,13 +19,13 @@ final class AnimPort {
 
     /** 0xDF38 (hook: a5 = object). */
     static void run(M68k c) {
-        run(c, c.a[5]);
+        run(c, c.mem.actor(c.a[5]));
     }
 
     /** 0xDF38: one frame of the animation script (+$0C) of the object o. */
-    static void run(M68k c, int o) {
+    static void run(M68k c, Actor o) {
         GameMemory m = c.mem;
-        int a4 = m.read32(o + 0x0c);
+        int a4 = o.animation();
         if (a4 == 0) {
             return;
         }
@@ -33,59 +35,53 @@ final class AnimPort {
             switch (op) {
                 case 0x04 -> { // show sprite n frames
                     int n = m.read16(a4);
-                    m.write16(o + 0x0a, m.read16(a4 + 2));
+                    o.sprite(m.read16(a4 + 2));
                     a4 += 4;
-                    int t = (m.read16(o + 0x34) + 1) & 0xffff;
-                    m.write16(o + 0x34, t);
+                    int t = (o.animationTimer() + 1) & 0xffff;
+                    o.animationTimer(t);
                     if (n != t) {
                         a4 -= 6;
                     } else {
-                        m.write16(o + 0x34, 0);
+                        o.animationTimer(0);
                     }
                     endFrame(m, o, a4);
                     return;
                 }
                 case 0x08 -> { // jump
                     a4 += (short) m.read16(a4);
-                    m.write16(o + 0x34, 0);
+                    o.animationTimer(0);
                 }
                 case 0x0c -> { // native 68k routine: jsr -2(a4,d0) with a4 after the operand
                     int d0 = (short) m.read16(a4);
                     a4 += 2;
-                    Calls.scramble(c);
-                    c.d[0] = d0 & 0xffff;
-                    c.a[4] = a4;
-                    c.a[5] = o;
-                    Calls.call(c, a4 - 2 + d0);
-                    a4 = c.a[4];
-                    c.a[5] = o;
+                    a4 = Calls.script(c, a4 - 2 + d0, o, a4);
                 }
                 case 0x10 -> { // call
-                    m.write32(o + 0x36, a4 + 2);
+                    o.animationReturn(a4 + 2);
                     a4 += (short) m.read16(a4);
                 }
-                case 0x14 -> a4 = m.read32(o + 0x36); // return
+                case 0x14 -> a4 = o.animationReturn(); // return
                 case 0x18 -> { // sound d0, d1
                     Sound.play(m, m.read16(a4), m.read16(a4 + 2), o);
                     a4 += 4;
                 }
                 case 0x1c -> { // set behaviour script
-                    m.write32(o + 0x10, a4 + (short) m.read16(a4));
+                    o.behaviour(a4 + (short) m.read16(a4));
                     a4 += 2;
-                    m.write16(o + 0x4e, 0);
-                    m.write16(o + 0x4c, 0);
+                    o.step(0);
+                    o.loop(0);
                 }
                 case 0x20 -> { // poke a word into the script
                     int d0 = (short) m.read16(a4);
                     int v = m.read16(a4 + 2);
                     a4 += 4;
-                    m.write16(a4 - 4 + d0, v);
+                    m.poke16(a4 - 4 + d0, v);
                 }
                 case 0x24, 0x28, 0x2c, 0x30 -> { // compare object word, branch
                     int d0 = (short) m.read16(a4);
                     int d1 = (short) m.read16(a4 + 2);
                     a4 += 4;
-                    int v = (short) m.read16(o + d0);
+                    int v = (short) o.wordAt(d0);
                     boolean jump = switch (op) {
                         case 0x24 -> d1 == v;
                         case 0x28 -> d1 != v;
@@ -94,7 +90,7 @@ final class AnimPort {
                     };
                     if (jump) {
                         a4 += (short) m.read16(a4);
-                        m.write16(o + 0x34, 0);
+                        o.animationTimer(0);
                     } else {
                         a4 += 2;
                     }
@@ -110,7 +106,7 @@ final class AnimPort {
                 }
                 case 0x3c -> { // object word = v
                     int d1 = (short) m.read16(a4);
-                    m.write16(o + d1, m.read16(a4 + 2));
+                    o.wordAt(d1, m.read16(a4 + 2));
                     a4 += 4;
                 }
                 case 0x40 -> { // destroy (0xDC90), end of frame
@@ -121,16 +117,16 @@ final class AnimPort {
                 case 0x44 -> { // +$44 = word of data
                     int d0 = (short) m.read16(a4);
                     a4 += 2;
-                    m.write16(o + 0x44, m.read16(a4 - 2 + d0));
+                    o.var(m.peek16(a4 - 2 + d0));
                 }
                 case 0x48 -> { // loop n times
                     int n = m.read16(a4);
                     a4 += 2;
-                    int t = (m.read16(o + 0x32) + 1) & 0xffff;
-                    m.write16(o + 0x32, t);
+                    int t = (o.animationLoop() + 1) & 0xffff;
+                    o.animationLoop(t);
                     if (n == t) {
                         a4 += 2;
-                        m.write16(o + 0x32, 0);
+                        o.animationLoop(0);
                     } else {
                         a4 += (short) m.read16(a4);
                     }
@@ -139,7 +135,7 @@ final class AnimPort {
                     int d0 = m.read8(a4);
                     int d1 = (byte) m.read8(a4 + 1);
                     a4 += 2;
-                    int v = (byte) m.read8(o + d0);
+                    int v = (byte) o.byteAt(d0);
                     boolean jump = switch (op) {
                         case 0x4c -> d1 == v;
                         case 0x50 -> d1 != v;
@@ -148,7 +144,7 @@ final class AnimPort {
                     };
                     if (jump) {
                         a4 += (short) m.read16(a4);
-                        m.write16(o + 0x34, 0);
+                        o.animationTimer(0);
                     } else {
                         a4 += 2;
                     }
@@ -157,24 +153,24 @@ final class AnimPort {
                     int d1 = (short) m.read16(a4);
                     int d0 = m.read16(a4 + 2);
                     a4 += 4;
-                    m.write8(a4 - 4 + d1, d0);
+                    m.poke8(a4 - 4 + d1, d0);
                 }
                 case 0x60 -> { // +$44 = byte of data
                     int d0 = (short) m.read16(a4);
                     a4 += 2;
-                    m.write8(o + 0x44, m.read8(a4 - 2 + d0));
+                    o.varByte(m.peek8(a4 - 2 + d0));
                 }
                 case 0x64 -> { // object byte = v
-                    m.write8(o + m.read8(a4), m.read8(a4 + 1));
+                    o.byteAt(m.read8(a4), m.read8(a4 + 1));
                     a4 += 2;
                 }
                 case 0x68 -> { // wait n frames
                     int n = m.read16(a4);
                     a4 += 2;
-                    int t = (m.read16(o + 0x34) + 1) & 0xffff;
-                    m.write16(o + 0x34, t);
+                    int t = (o.animationTimer() + 1) & 0xffff;
+                    o.animationTimer(t);
                     if (n == t) {
-                        m.write16(o + 0x34, 0);
+                        o.animationTimer(0);
                     } else {
                         a4 -= 4;
                     }
@@ -185,29 +181,29 @@ final class AnimPort {
                     endFrame(m, o, a4);
                     return;
                 }
-                case 0x70 -> m.write32(o + 0x10, 0); // stop the behaviour
+                case 0x70 -> o.behaviour(0); // stop the behaviour
                 case 0x74 -> { // end of the animation
                     endFrame(m, o, 0);
                     return;
                 }
                 case 0x78 -> { // sprite base
-                    m.write16(o + 0xa0, m.read16(a4));
+                    o.spriteBase(m.read16(a4));
                     a4 += 2;
                 }
                 case 0x7c -> { // restore the scripts saved when hit (0xF8FE)
-                    m.write32(o + 0x10, m.read32(o + 0xa2));
-                    m.write32(o + 0x4c, m.read32(o + 0xa6));
-                    m.write32(o + 0x50, m.read32(o + 0xaa));
-                    a4 = m.read32(o + 0xae);
-                    m.write32(o + 0x32, m.read32(o + 0xb2));
-                    m.write32(o + 0x36, m.read32(o + 0xb6));
-                    m.write16(o + 0x82, m.read16(o + 0x84));
+                    o.behaviour(o.savedBehaviour());
+                    o.counters(o.savedCounters());
+                    o.behaviourReturn(o.savedBehaviourReturn());
+                    a4 = o.savedAnimation();
+                    o.animationCounters(o.savedAnimationCounters());
+                    o.animationReturn(o.savedAnimationReturn());
+                    o.flags(o.savedFlags());
                     endFrame(m, o, a4);
                     return;
                 }
                 case 0x80 -> { // leave the list $1767A
-                    int b = m.read8(o + 0x83);
-                    m.write8(o + 0x83, b & ~1);
+                    int b = o.solidity();
+                    o.solidity(b & ~1);
                     if ((b & 1) != 0) {
                         removeSwap(m, 0x1767a, o);
                     }
@@ -216,11 +212,11 @@ final class AnimPort {
                     int n = m.read8(a4);
                     int f = m.read8(a4 + 1);
                     a4 += 2;
-                    m.write16(o + 0x0a, f * 2);
-                    int t = (m.read16(o + 0x34) + 1) & 0xffff;
-                    m.write16(o + 0x34, t);
+                    o.sprite(f * 2);
+                    int t = (o.animationTimer() + 1) & 0xffff;
+                    o.animationTimer(t);
                     if (n == t) {
-                        m.write16(o + 0x34, 0);
+                        o.animationTimer(0);
                     } else {
                         a4 -= 4;
                     }
@@ -228,12 +224,12 @@ final class AnimPort {
                     return;
                 }
                 case 0x90 -> { // join the list $1767A
-                    int b = m.read8(o + 0x83);
-                    m.write8(o + 0x83, b | 1);
+                    int b = o.solidity();
+                    o.solidity(b | 1);
                     if ((b & 1) == 0) {
                         int n = m.read16(0x1767a);
                         m.write16(0x1767a, n + 1);
-                        m.write32(0x1767c + 4 * n, o);
+                        m.write32(0x1767c + 4 * n, o.address);
                     }
                 }
                 case 0x94 -> { // sound d0, d1, d2 (0x7BCA)
@@ -247,36 +243,36 @@ final class AnimPort {
         throw new IllegalStateException(String.format("anim script of $%X does not yield", o));
     }
 
-    private static void endFrame(GameMemory m, int o, int a4) {
-        m.write32(o + 0x0c, a4);
+    private static void endFrame(GameMemory m, Actor o, int a4) {
+        o.animation(a4);
     }
 
     /** Spawn opcodes shared with the behaviour interpreter (0xE080 / 0xE236 / 0xE252 ...). */
-    static void spawn(M68k c, GameMemory m, int o, int op, int type, int a4) {
-        int child = ObjectLife.spawnChild(m, o, type & 0xffff);
-        if (child < 0) {
+    static void spawn(M68k c, GameMemory m, Actor o, int op, int type, int a4) {
+        Actor child = ObjectLife.spawnChild(m, o, type & 0xffff);
+        if (child == null) {
             return;
         }
         switch (op) {
-            case 0x84, 0x98 -> m.write32(child + 0x44, m.read32(o + 0x44));
+            case 0x84, 0x98 -> child.varLong(o.varLong());
             case 0x88, 0x9c -> {
-                m.write32(child + 0x54, m.read32(o + 0x54));
-                m.write32(child + 0x50, m.read32(child + 0x10));
-                m.write32(child + 0x36, m.read32(child + 0x0c));
-                m.write32(child + 0x0c, 0);
-                m.write32(child + 0x10, 0xe286);
+                child.record(o.record());
+                child.behaviourReturn(child.behaviour());
+                child.animationReturn(child.animation());
+                child.animation(0);
+                child.behaviour(0xe286);
             }
             default -> { }
         }
     }
 
     /** "subq.w #1,(a0); ... cmpa.l (a0)+,a5; bne; move.l d0,-(a0)": last entry into the hole. */
-    static void removeSwap(GameMemory m, int list, int o) {
+    static void removeSwap(GameMemory m, int list, Actor o) {
         int n = (m.read16(list) - 1) & 0xffff;
         m.write16(list, n);
         int last = m.read32(list + 2 + 4 * n);
         for (int i = 0; i <= n; i++) {
-            if (m.read32(list + 2 + 4 * i) == o) {
+            if (m.read32(list + 2 + 4 * i) == o.address) {
                 m.write32(list + 2 + 4 * i, last);
                 return;
             }

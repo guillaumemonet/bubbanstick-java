@@ -54,8 +54,8 @@ public final class GameSounds {
         int volume = s.volume() + (withVolume ? volumeAdd : 0);
         int side = 0;
         if (!s.fixed()) {
-            int dy = Math.abs((short) (y - ram.read16(0x10916)));
-            int dxs = (short) (x - ram.read16(0x10912));
+            int dy = Math.abs((short) (y - ram.bubba.py()));
+            int dxs = (short) (x - ram.bubba.px());
             int dx = Math.abs(dxs);
             int small = Math.min(dx, dy), big = Math.max(dx, dy);
             int d = 0x80 - (small / 2 + big);

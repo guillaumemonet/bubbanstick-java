@@ -20,6 +20,7 @@ import bubba.world.LevelClock;
 import bubba.world.LevelEnd;
 import bubba.world.LevelState;
 import bubba.world.MapTables;
+import bubba.world.MapWork;
 import bubba.world.Motion;
 import bubba.world.ObjectList;
 import bubba.world.Particle;
@@ -35,7 +36,6 @@ import bubba.world.Stage2;
 import bubba.world.Stage3;
 import bubba.world.Stage4;
 import bubba.world.Stage5;
-import bubba.world.StageRecord;
 import bubba.world.Status;
 import bubba.world.Stix;
 import bubba.world.StixBox;
@@ -98,6 +98,8 @@ public final class GameMemory {
     public final Sensors sensors = actors.sensors;
     public final Triggers triggers = actors.triggers;
     public final LayerSort layerSort = actors.layerSort;
+    /** The map before each stage. */
+    public final MapWork mapWork = actors.mapWork;
     /** How many block animations there are. */
     public final Variable blockAnimationCount = actors.blockAnimationCount;
     public final Stage1 stage1 = actors.stage1;
@@ -284,7 +286,7 @@ public final class GameMemory {
         }
         Record o = actors.owner(addr);
         if (o != null) {
-            if (LEAKS && !(o instanceof StageRecord s && !s.inUse())) {
+            if (LEAKS && o.inUse()) {
                 leak();
             }
             return o.byteAt(addr - o.address);
@@ -318,7 +320,7 @@ public final class GameMemory {
         if (mapped(addr)) {
             Record o = actors.owner(addr);
             if (o != null) {
-                if (LEAKS && !(o instanceof StageRecord s && !s.inUse())) {
+                if (LEAKS && o.inUse()) {
                     leak();
                 }
                 o.byteAt(addr - o.address, v);

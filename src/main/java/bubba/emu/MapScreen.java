@@ -43,6 +43,7 @@ public final class MapScreen {
         m = emu.ram;
         c = interpreted ? emu.cpu() : null;
         m.stage.set(stageIndex);
+        m.mapWork.show();
         m.enableBlitter();
         display = new AmigaDisplay(m);
         if (interpreted) {

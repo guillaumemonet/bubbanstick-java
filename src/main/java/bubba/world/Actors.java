@@ -16,7 +16,7 @@ public final class Actors {
     /** The animations of blocks. */
     public static final int BLOCK_ANIMATIONS = 0xc752, BLOCK_ANIMATION_COUNT = 20;
 
-    private static final int FIRST = Fade.ADDRESS, END = BIG + BIG_COUNT * Actor.SIZE;
+    private static final int FIRST = MapScroll.ADDRESS, END = BIG + BIG_COUNT * Actor.SIZE;
 
     private final GameMemory memory;
     public final Bubba bubba;
@@ -84,6 +84,8 @@ public final class Actors {
     public final Stage5 stage5;
     public final SequenceChoice sequenceChoice;
     public final BlockSequence blockSequence;
+    /** The map before each stage. */
+    public final MapWork mapWork;
     /** Every record with a state. */
     private final java.util.List<Record> all = new java.util.ArrayList<>();
     /** The record that holds the address FIRST + i. */
@@ -131,6 +133,7 @@ public final class Actors {
         sensors = add(new Sensors(memory));
         triggers = add(new Triggers(memory));
         layerSort = add(new LayerSort(memory));
+        mapWork = new MapWork(memory, this);
         blockAnimationCount = add(new Variable(memory, BLOCK_ANIMATIONS - 2, 2));
         stage1 = add(new Stage1(memory));
         stage2 = add(new Stage2(memory));
@@ -154,7 +157,7 @@ public final class Actors {
         }
     }
 
-    private <R extends Record> R add(R record) {
+    <R extends Record> R add(R record) {
         all.add(record);
         for (int i = record.address - FIRST, end = i + record.size(); i < end; i++) {
             if (owners[i] != null) {

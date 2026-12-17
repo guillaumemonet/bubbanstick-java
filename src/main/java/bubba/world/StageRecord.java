@@ -17,6 +17,7 @@ public abstract class StageRecord extends Record {
     }
 
     /** True when the record holds the variables of the stage being played. */
+    @Override
     public final boolean inUse() {
         return memory.stage.get() == stage - 1;
     }

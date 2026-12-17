@@ -32,6 +32,14 @@ public abstract class Record {
         return state != null && off >= 0 && off + n <= state.length;
     }
 
+    /**
+     * False while its addresses hold something else, used by another part of the game: the
+     * record then only keeps its values for when it is used again.
+     */
+    public boolean inUse() {
+        return true;
+    }
+
     /** The byte at an offset (unsigned); outside of the record: the game memory around it. */
     public final int byteAt(int off) {
         return holds(off, 1) ? state[off] & 0xff : memory.read8(address + off);

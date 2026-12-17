@@ -1,23 +1,25 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
+import bubba.world.MapMove;
+import bubba.world.MapParts;
+import bubba.world.MapScroll;
+import bubba.world.MapSplits;
+import bubba.world.MapSprite;
+import bubba.world.MapSpriteAnimation;
+import bubba.world.MapTile;
+import bubba.world.MapWork;
 
 /**
  * The map before each stage (code 0x532 and its routines) as plain Java methods on the game
  * memory. {@code dev.MapCompare} runs the original code beside it and compares the memory.
  * <p>
- * Work area of the map in the code segment: $4D4 scroll (6 longs: position, speed, step, max
- * speed, target, slowing point), $4EC / $4EE scroll copies, $4F2 table of 16 pointers into the
- * unpacked data, $1B82 / $1B86 playfield bitmaps, $1B8A sprite list, $E66 copper pointers.
- * Chip addresses: the copper list at $6321C ($6327E, $63296, $632AE, $632EA...).
+ * Its state is in {@link MapWork}; the copper list ($6321C: $6327E, $63296, $632AE, $632EA...),
+ * the pictures and the sprite data stay in the chip memory, where the display reads them.
  */
 public final class MapPorts {
 
     private static final int CUSTOM = 0xdff000;
-    /** The animation records of $1A80 (8 of 12 bytes). */
-    private static final int ANIMS = 0x1a80;
-    /** The animated parts of the picture: count at $1B8E, records of 14 bytes from $1B90. */
-    private static final int TILES = 0x1b8e;
 
     private MapPorts() {
     }
@@ -55,9 +57,9 @@ public final class MapPorts {
                         return true;
                     }
                 }
-                m.write16(0x10d4, 0);
-                scrollTo(m, m.read16(0x4f0));
-                m.write8(0x1b80, 0);
+                m.mapWork.bubba.timer(0);
+                scrollTo(m, m.mapWork.scroll.stageTarget());
+                m.mapWork.pictures.still(0);
                 state[0] = 2;
                 return secondLoop(m, state, m.screen.mapShort() == 0 ? 0x5dc : 0x64);
             }
@@ -122,48 +124,49 @@ public final class MapPorts {
         unpack(m, 0x46b7c, m.screen.screen1());
         unpack(m, 0x4891a, m.screen.screen2());
         unpack(m, 0x4b810, m.map.graphics());
+        MapWork w = m.mapWork;
         int data = m.map.graphics();
         for (int i = 0; i < 16; i++) { // offsets -> pointers
-            m.write32(0x4f2 + 4 * i, m.read32(data + 4 * i) + data);
+            w.parts.part(i, m.read32(data + 4 * i) + data);
         }
-        m.write16(TILES, 0);
-        m.write16(0x18ce, 0);
+        w.tileCount.set(0);
+        w.spriteCount.set(0);
         for (int i = 0; i < 8; i++) { // sprite channel offsets in the sprite buffers
-            m.write16(0x14a0 + 2 * i, i * 0x400);
+            w.channels.channel(i, i * 0x400);
         }
-        int spriteBuffers = m.read32(0x52e);
+        int spriteBuffers = w.parts.part(MapParts.SPRITE_BUFFERS);
         for (int i = 0; i < 0x800; i++) {
             m.write32(spriteBuffers + 4 * i, 0);
         }
-        m.write8(0x1212, 0);
+        w.lastPart.coloursSet(0);
         int stage = m.stage.get();
         int n = stage == 0 ? 5 : 8;
-        m.write16(0x1682, n);
+        m.write16(0x1682, n); // the height of 2 sprites of the table $1610
         m.write16(0x1682 + 0x14, n);
         int entry = 0x2284 + (short) (stage << 3);
-        m.write16(0x4f0, m.read16(entry));
-        m.write16(0x10d6, 0);
-        m.write16(0x10d8, m.read16(entry + 2));
-        m.write16(0x10da, m.read16(entry + 4));
+        w.scroll.stageTarget(m.read16(entry));
+        w.bubba.flags(0);
+        w.bubba.x(m.read16(entry + 2));
+        w.bubba.y(m.read16(entry + 4));
         if (m.read16(entry + 6) != 0) { // Bubba comes from the right: the arrow frames are mirrored
-            m.write8(0x10d7, 0xff);
-            int p = m.read32(0x51e);
+            w.bubba.left(0xff);
+            int p = w.parts.part(MapParts.ARROW);
             for (int i = 0; i < 0xc00; i++, p += 2) { // bit-reversed bytes ($573A), swapped
                 int left = m.read8(p), right = m.read8(p + 1);
                 m.write8(p, m.read8(0x573a + right));
                 m.write8(p + 1, m.read8(0x573a + left));
             }
         }
-        m.write32(0x1b8a, copperSplits(m));
-        lowerCopper(m, m.read32(0x1b8a));
+        w.pictures.lowerList(copperSplits(m));
+        lowerCopper(m, w.pictures.lowerList());
         buildSprites(m);
-        int list = m.read32(0xe5a);
+        int list = w.splits.split(MapSplits.LIST);
         writePointer(m, list + 2, list + 0x70);
         list += 0x12;
-        writePointer(m, list, m.read32(0x1a30) + 4);
-        writePointer(m, list + 8, m.read32(0x1a34) + 4);
+        writePointer(m, list, w.sprite(LAST_SPRITE).control1() + 4);
+        writePointer(m, list + 8, w.sprite(LAST_SPRITE).control2() + 4);
         list += 0x10;
-        m.write32(0x1214, list);
+        w.lastPart.copper(list);
         list += 0x10;
         for (int i = 0; i < 15; i++) { // sprite colours
             m.write16(list + 4 * i, m.read16(0x22ac + 2 * i));
@@ -174,31 +177,31 @@ public final class MapPorts {
         // two lists of 6-byte entries: script offset from a base, destination, first image
         addTiles(m, 0x207a, 0x1f9c, 0x16);
         addTiles(m, 0x218c, 0x2020, 0xf);
-        int script = m.read32(0x4f2);
+        int script = w.parts.part(MapParts.SCRIPTS);
         for (int i = 0; i < 12; i++, script += 0x67) {
             addTile(m, m.read16(0x222a + 2 * i), 0x54, script);
         }
-        m.write32(0x2270, 0x1b90 + (short) (m.read16(TILES) * 0xe));
-        int image = divu(m.read32(0x506) - m.read32(0x4fa), 0x18);
+        w.nextTile.set(w.tile(w.tileCount.get()).address);
+        int image = divu(w.parts.part(MapParts.IMAGES_END) - w.parts.part(MapParts.IMAGES), 0x18);
         for (int i = 0; i < 15; i++, image += 2) { // in picture 1
-            addTile(m, -(m.screen.screen1() + 0x8000 - m.read32(0x1b82)), image, 0x2187);
+            addTile(m, -(m.screen.screen1() + 0x8000 - w.pictures.picture1()), image, 0x2187);
         }
         scrollTo(m, 0);
-        m.write8(0x1b80, 0xff);
+        w.pictures.still(0xff);
         scrollStep(m);
         sprites(m);
-        int sprite1 = m.read32(0x1934), sprite2 = m.read32(0x1938); // movem.l L_01934(pc): shown 2 bytes too low by the disassembler
-        int copper = m.read32(0xe5e);
+        MapSprite sprite = w.sprite(SHOWN_SPRITE);
+        int sprite1 = sprite.control1(), sprite2 = sprite.control2();
+        int copper = w.splits.split(MapSplits.SPRITES);
         writePointer(m, copper + 2, sprite1 + 4);
         writePointer(m, copper + 0xa, sprite2 + 4);
-        m.write32(0x1050, sprite1);
-        m.write32(0x1054, sprite2);
-        m.write32(0x1058, copper + 0x12);
-        m.write16(0x10d4, 0x7fff);
-        m.write8(0x1864, 0xff);
-        m.write8(0x1864 + 0xe, 0xff);
-        m.write8(0x1864 + 0x54, 0xff);
-        m.write8(0x1864 + 0x62, 0xff);
+        w.copperSprites.sprite1(sprite1);
+        w.copperSprites.sprite2(sprite2);
+        w.copperSprites.copper(copper + 0x12);
+        w.bubba.timer(0x7fff);
+        for (int k : new int[]{5, 6, 11, 12}) {
+            w.spriteAnimation(k).running(0xff);
+        }
         if (m.screen.mapShort() == 0) {
             // 0x90A: waits for $108E4 <= 0, loads map.np (0x6EF8) and starts it (0x1BADE, d0 = 5):
             // the music is played by the scene
@@ -211,6 +214,9 @@ public final class MapPorts {
         m.write16(CUSTOM + 0x96, 0x83e0);
         return m.stage.get() == 0 ? 0x41 : 0xad;
     }
+
+    /** The sprite shown through the copper list ($1934), and the last one ($1A30). */
+    private static final int SHOWN_SPRITE = 5, LAST_SPRITE = 19;
 
     /** The animated parts of a list of {@code count} 6-byte entries at {@code entries}. */
     private static void addTiles(GameMemory m, int scriptBase, int entries, int count) {
@@ -243,10 +249,10 @@ public final class MapPorts {
      */
     private static void lowerCopper(GameMemory m, int list) {
         int ptr = list;
-        int targets = 0x1808, changes = 0x17de;
+        int target = 0, changes = 0x17de;
         int line = 0x93;
         for (int i = 0; i < 69; i++) {
-            m.write16(0x1af6 + 2 * i, ptr - list); // offsets of the lines, for the scroll
+            m.mapWork.lines.line(i, ptr - list); // offsets of the lines, for the scroll
             m.write8(ptr, line);
             m.write8(ptr + 1, 0xc1);
             m.write16(ptr + 2, 0xfffe);
@@ -273,8 +279,7 @@ public final class MapPorts {
             m.write16(ptr + 2, 0xfffe);
             ptr += 4;
             while (line == m.read16(changes)) { // entries: line, count, first register, values
-                m.write32(targets, ptr);
-                targets += 4;
+                m.mapWork.colourTargets.target(target++, ptr);
                 int count = m.read16(changes + 2);
                 int reg = m.read16(changes + 4);
                 changes += 6;
@@ -309,7 +314,7 @@ public final class MapPorts {
         m.write16(ptr + 8, 0x9c);
         m.write16(ptr + 10, 0x8010);
         m.write32(ptr + 12, 0xfffffffe);
-        int src = m.screen.screen1() + 0x14, dst = m.read32(0xe66) + 0x1e;
+        int src = m.screen.screen1() + 0x14, dst = m.mapWork.splits.split(MapSplits.LOWER) + 0x1e;
         for (int k = 0; k < 7; k++) {
             m.write16(dst + 4 * k, m.read16(src + 2 * k));
         }
@@ -376,7 +381,7 @@ public final class MapPorts {
         src1 += 4;
         int count2 = m.read16(src2), line2 = m.read16(src2 + 2);
         src2 += 4;
-        int fixed = 0xd40, saved = 0xe56;
+        int fixed = 0xd40, saved = 0;
         int lastLine = -1;                         // d7: the line of the last split
         while (true) {
             int fixedLine = (short) m.read16(fixed);
@@ -385,8 +390,7 @@ public final class MapPorts {
                 m.write8(ptr + 1, 1);
                 m.write16(ptr + 2, 0xfffe);
                 ptr += 4;
-                m.write32(saved, ptr);
-                saved += 4;
+                m.mapWork.splits.split(saved++, ptr);
                 int longs = m.read16(fixed + 2);
                 fixed += 4;
                 for (int k = 0; k < longs; k++) {
@@ -410,8 +414,8 @@ public final class MapPorts {
                 continue;
             }
             if (line1 == line2 && (short) line1 >= 0x3e8) { // both lists over ($D04)
-                m.write32(0x1b82, src1);
-                m.write32(0x1b86, src2);
+                m.mapWork.pictures.picture1(src1);
+                m.mapWork.pictures.picture2(src2);
                 return ptr;
             }
             lastLine = line1;
@@ -463,13 +467,13 @@ public final class MapPorts {
      * copper list ($6323E).
      */
     static void buildSprites(GameMemory m) {
-        int animRec = 0x1818;
-        int frames = m.read32(0x50e);
-        int buffers = m.read32(0x52e);
+        MapWork w = m.mapWork;
+        int animation = 0;
+        int frames = w.parts.part(MapParts.SPRITE_FRAMES);
+        int buffers = w.parts.part(MapParts.SPRITE_BUFFERS);
         int rec = 0x1610;
-        int list = 0x18ce;
-        m.write16(list, 0xffff);
-        list += 2;
+        int index = 0;
+        w.spriteCount.set(0xffff);
         int counter = 0x17;
         do {
             if (counter == 6) {
@@ -480,34 +484,33 @@ public final class MapPorts {
                     frames += 0x850;
                 }
             }
-            m.write16(0x18ce, m.read16(0x18ce) + 1);
-            int slot = 0x14a0 + (short) (m.read16(rec) * 2); // the channel's place in the buffers
-            m.write16(list, m.read16(rec + 2));     // x
-            m.write16(list + 2, m.read16(rec + 4)); // y
+            w.spriteCount.set(w.spriteCount.get() + 1);
+            int channel = (short) m.read16(rec); // the channel's place in the buffers
+            MapSprite sprite = w.sprite(index++);
+            sprite.x(m.read16(rec + 2));
+            sprite.y(m.read16(rec + 4));
             int height = m.read16(rec + 6);
-            m.write16(list + 4, height);
+            sprite.height(height);
             int flags = m.read32(rec + 8);
-            m.write32(list + 6, flags);
+            sprite.flags(flags);
             rec += 12;
-            list += 10;
             boolean pair = (short) flags < 0;
-            int start = buffers + (short) m.read16(slot);
-            m.write32(list, start);
-            list += 4;
+            int start = buffers + (short) w.channels.channel(channel);
+            sprite.control1(start);
             m.write32(start, 0);
             int data = start + 4;
             if (flags < 0) { // animated: a record of $1818, frames blitted later
-                m.write32(animRec, frames);
+                MapSpriteAnimation a = w.spriteAnimation(animation++);
+                a.frames(frames);
                 int frameSize = (pair ? height << 3 : height << 2) & 0xffff;
-                m.write16(animRec + 4, frameSize);
+                a.frameSize(frameSize);
                 int frameCount = m.read16(rec);
-                m.write8(animRec + 6, 0);
-                m.write8(animRec + 7, m.read16(rec + 2)); // steps of the script
-                m.write8(animRec + 8, 0);
-                m.write8(animRec + 9, 1);
-                m.write32(animRec + 10, m.read32(rec + 4));
+                a.running(0);
+                a.steps(m.read16(rec + 2)); // steps of the script
+                a.step(0);
+                a.delay(1);
+                a.script(m.read32(rec + 4));
                 rec += 8;
-                animRec += 14;
                 frames += (short) (frameSize * frameCount);
                 data += (short) (height << 2);
             } else { // still: its image copied now
@@ -515,17 +518,16 @@ public final class MapPorts {
                 frames += data - start - 4;
             }
             int size = data - start;
-            m.write16(slot, m.read16(slot) + size);
+            w.channels.channel(channel, w.channels.channel(channel) + size);
             if (pair) { // the second sprite of the channel pair
-                int second = buffers + (short) m.read16(slot + 2);
-                m.write32(list, second);
+                int second = buffers + (short) w.channels.channel(channel + 1);
+                sprite.control2(second);
                 m.write32(second, 0);
-                m.write16(slot + 2, m.read16(slot + 2) + size);
+                w.channels.channel(channel + 1, w.channels.channel(channel + 1) + size);
                 if (flags >= 0) {
                     frames += copyLines(m, frames, second + 4, height) - second - 4;
                 }
             }
-            list += 4;
         } while (--counter >= 0);
         for (int i = 0; i < 8; i++) {
             writePointer(m, 0x6323e + 8 * i, buffers + 0x400 * i);
@@ -544,25 +546,26 @@ public final class MapPorts {
     /**
      * $14B0: a new animated part of the picture in the list $1B8E (at most $4A): destination
      * {@code dest} in picture 2 (dest < 0: -dest in picture 1, rows of $2A bytes), first image
-     * {@code image}, script {@code script} (frame count, then frames). Returns its record, 0
+     * {@code image}, script {@code script} (frame count, then frames). Returns it, null
      * when the list is full.
      */
-    static int addTile(GameMemory m, int dest, int image, int script) {
-        int count = m.read16(TILES);
-        if ((short) count >= 0x4a) {
-            return 0;
+    static MapTile addTile(GameMemory m, int dest, int image, int script) {
+        MapWork w = m.mapWork;
+        int count = w.tileCount.get();
+        if ((short) count >= MapWork.TILES) {
+            return null;
         }
-        m.write16(TILES, count + 1);
-        int rec = 0x1b90 + (short) (count * 0xe);
-        m.write16(rec + 4, image);
+        w.tileCount.set(count + 1);
+        MapTile tile = w.tile(count);
+        tile.image(image);
         boolean picture1 = dest < 0;
-        m.write8(rec + 3, picture1 ? 0xff : 0);
-        m.write32(rec + 6, (picture1 ? -dest : dest) + m.read32(picture1 ? 0x1b82 : 0x1b86));
-        m.write8(rec + 1, m.read8(script));
-        m.write8(rec + 2, 0);
-        m.write32(rec + 0xa, script + 1);
-        m.write8(rec, 1);
-        return rec;
+        tile.inPicture1(picture1 ? 0xff : 0);
+        tile.target((picture1 ? -dest : dest) + (picture1 ? w.pictures.picture1() : w.pictures.picture2()));
+        tile.frames(m.read8(script));
+        tile.frame(0);
+        tile.script(script + 1);
+        tile.delay(1);
+        return tile;
     }
 
     /**
@@ -572,49 +575,49 @@ public final class MapPorts {
      * (VSTART/HSTART, VSTOP and the high bits) from the position relative to the scroll.
      */
     static void sprites(GameMemory m) {
-        int list = 0x18d0;
-        int count = m.read16(0x18ce);
-        int anim = 0x1818;
-        int scroll = m.read32(0x4d4);
+        MapWork w = m.mapWork;
+        int count = w.spriteCount.get();
+        int animation = 0;
+        int scroll = w.scroll.position();
         int originPicture2 = (short) ((scroll >>> 16) - 0x90);
-        int originPicture1 = (short) (m.read16(0x4ec) - 0x90);
+        int originPicture1 = (short) (w.scroll.nearScroll() - 0x90);
         m.write32(CUSTOM + 0x40, 0x09f00000);
         m.write32(CUSTOM + 0x44, -1);
         m.write32(CUSTOM + 0x64, 0);
-        for (int n = count + 1; n > 0; n--) {
-            int x = (short) m.read16(list);
-            int y = (short) m.read16(list + 2);
-            int height = (short) m.read16(list + 4);
-            int flags = m.read32(list + 6);
-            list += 10;
+        for (int n = 0; n <= count; n++) {
+            MapSprite sprite = w.sprite(n);
+            int x = (short) sprite.x();
+            int y = (short) sprite.y();
+            int height = (short) sprite.height();
+            int flags = sprite.flags();
             if (flags < 0) {
-                if (m.read8(anim + 6) != 0) {
-                    int delay = (m.read8(anim + 9) - 1) & 0xff;
-                    m.write8(anim + 9, delay);
+                MapSpriteAnimation a = w.spriteAnimation(animation++);
+                if (a.running() != 0) {
+                    int delay = (a.delay() - 1) & 0xff;
+                    a.delay(delay);
                     if (delay == 0) { // next frame: (frame, delay) pairs of the script
-                        int script = m.read32(anim + 0xa);
-                        int frameOffset = (short) (m.read8(anim + 8) * 2);
-                        m.write8(anim + 9, m.read8(script + frameOffset + 1));
-                        int src = m.read8(script + frameOffset) * m.read16(anim + 4) + m.read32(anim);
+                        int script = a.script();
+                        int frameOffset = (short) (a.step() * 2);
+                        a.delay(m.read8(script + frameOffset + 1));
+                        int src = m.read8(script + frameOffset) * a.frameSize() + a.frames();
                         m.write32(CUSTOM + 0x50, src);
-                        m.write32(CUSTOM + 0x54, m.read32(list) + 4);
+                        m.write32(CUSTOM + 0x54, sprite.control1() + 4);
                         int blitSize = (height << 7) + 1;
                         m.write16(CUSTOM + 0x58, blitSize);
                         if ((short) flags < 0) { // the pair's second sprite: A goes on
-                            m.write32(CUSTOM + 0x54, m.read32(list + 4) + 4);
+                            m.write32(CUSTOM + 0x54, sprite.control2() + 4);
                             m.write16(CUSTOM + 0x58, blitSize);
                         }
-                        m.write8(anim + 8, m.read8(anim + 8) + 1);
-                        if ((byte) m.read8(anim + 7) <= (byte) m.read8(anim + 8)) {
-                            if (m.read8(list - 3) == 0) {
-                                m.write8(anim + 6, 0);
+                        a.step(a.step() + 1);
+                        if ((byte) a.steps() <= (byte) a.step()) {
+                            if ((flags >>> 16 & 0xff) == 0) { // played once
+                                a.running(0);
                             } else {
-                                m.write8(anim + 8, 0);
+                                a.step(0);
                             }
                         }
                     }
                 }
-                anim += 0xe;
             }
             int origin = (byte) flags < 0 ? originPicture1 : originPicture2;
             x = Math.max(0, Math.min(0x1c0, (short) (x - origin)));
@@ -623,12 +626,10 @@ public final class MapPorts {
             int word1 = (y & 0xff) << 8 | (x >> 1 & 0xff);
             // VSTOP, then attach (flags bit 15), VSTART bit 8, VSTOP bit 8, HSTART bit 0
             int word2 = (end & 0xff) << 8 | (flags >> 15 & 1) << 7 | (y >> 8 & 1) << 2 | (end >> 8 & 1) << 1 | x & 1;
-            writeControl(m, m.read32(list), word1, word2);
-            list += 4;
+            writeControl(m, sprite.control1(), word1, word2);
             if ((flags << 1 & 0x8000) != 0) {
-                writeControl(m, m.read32(list), word1, word2);
+                writeControl(m, sprite.control2(), word1, word2);
             }
-            list += 4;
         }
     }
 
@@ -644,25 +645,25 @@ public final class MapPorts {
      * $2A bytes).
      */
     static void tiles(GameMemory m) {
-        int count = m.read16(TILES);
-        int rec = 0x1b90;
-        for (int n = count; n > 0; n--, rec += 0xe) {
-            int delay = (m.read8(rec) - 1) & 0xff;
-            m.write8(rec, delay);
+        int count = m.mapWork.tileCount.get();
+        for (int n = 0; n < count; n++) {
+            MapTile tile = m.mapWork.tile(n);
+            int delay = (tile.delay() - 1) & 0xff;
+            tile.delay(delay);
             if (delay != 0) {
                 continue;
             }
-            int frame = m.read8(rec + 2);
-            m.write8(rec + 2, frame + 1);
-            if (m.read8(rec + 1) == m.read8(rec + 2)) {
-                m.write8(rec + 2, 0);
+            int frame = tile.frame();
+            tile.frame(frame + 1);
+            if (tile.frames() == tile.frame()) {
+                tile.frame(0);
             }
-            int script = m.read32(rec + 0xa); // (image, delay) pairs
-            m.write8(rec, m.read8(script + 2 * frame + 1));
-            int image = (m.read8(script + 2 * frame) + m.read16(rec + 4)) & 0xffff;
-            int dest = m.read32(rec + 6);
-            int imageData = m.read32(0x4fa) + (short) (image * 24);
-            int row = m.read8(rec + 3) == 0 ? 0x40 : 0x2a;
+            int script = tile.script(); // (image, delay) pairs
+            tile.delay(m.read8(script + 2 * frame + 1));
+            int image = (m.read8(script + 2 * frame) + tile.image()) & 0xffff;
+            int dest = tile.target();
+            int imageData = m.mapWork.parts.part(MapParts.IMAGES) + (short) (image * 24);
+            int row = tile.inPicture1() == 0 ? 0x40 : 0x2a;
             for (int k = 0; k < 24; k++) {
                 m.write8(dest + k * row, m.read8(imageData + k));
             }
@@ -680,70 +681,68 @@ public final class MapPorts {
     /**
      * $E8A: every $50 frames ($F42), the two groups of objects swap ($F44 rotated): their
      * columns are restarted through {@link #newAnim}, their animation records ($1818 / $1826)
-     * re-armed, and 6 longs of sprite pointers ($100A / $1022) copied to ($E56). While the
+     * re-armed, and 6 longs of sprite pointers ($100A / $1022) copied to the first split. While the
      * current group's record is idle, its 1 or 4 columns are cleared.
      */
     static void cycle(GameMemory m) {
-        int objects = 0x18d0;
-        int timer = (short) m.read16(0xf42) - 1;
-        m.write16(0xf42, timer);
+        MapWork w = m.mapWork;
+        int timer = (short) w.cycle.timer() - 1;
+        w.cycle.timer(timer);
         if (timer <= 0) {
-            m.write16(0xf42, 0x50);
-            int w = m.read16(0xf44);
-            w = ((w << 1) | (w >>> 15)) & 0xffff; // rol.w
-            m.write16(0xf44, w);
+            w.cycle.timer(0x50);
+            int groups = w.cycle.groups();
+            groups = ((groups << 1) | (groups >>> 15)) & 0xffff; // rol.w
+            w.cycle.groups(groups);
             int group, records, table, pointers, columns;
-            if ((short) w < 0) {
-                m.write16(0xf42, 0xdc);
-                for (int k = 0; k < 4; k++) {
-                    m.write32(objects + 0x12, 0xfffffff0);
-                }
-                group = objects;
-                records = 0x1818;
+            if ((short) groups < 0) {
+                w.cycle.timer(0xdc);
+                w.sprite(1).position(0xfffffff0); // 4 times in the original, the same sprite
+                group = 0;
+                records = 0;
                 table = 0xf4e;
                 pointers = 0x100a;
                 columns = 1;
             } else {
-                m.write32(objects, 0xfffffff0);
-                group = objects + 0x12;
-                records = 0x1826;
+                w.sprite(0).position(0xfffffff0);
+                group = 1;
+                records = 1;
                 table = 0xfe8;
                 pointers = 0x1022;
                 columns = 4;
             }
-            m.write32(0xf46, group);
-            m.write32(0xf4a, records);
+            w.cycle.group(w.sprite(group).address);
+            w.cycle.records(w.spriteAnimation(records).address);
             int x = m.read16(table);
             int y = m.read16(table + 2);
             int script = table + 4;
             for (int k = 0; k < columns; k++) {
-                newAnim(m, x + 0x10 * k, y, group + 0x12 * k, script);
+                newAnim(m, x + 0x10 * k, y, w.sprite(group + k), script);
             }
             for (int k = 0; k < columns; k++) {
-                int rec = records + 0xe * k;
-                m.write8(rec + 6, 0xff);
-                m.write8(rec + 8, 0);
-                m.write8(rec + 9, 1);
+                MapSpriteAnimation a = w.spriteAnimation(records + k);
+                a.running(0xff);
+                a.step(0);
+                a.delay(1);
             }
-            int dst = m.read32(0xe56);
+            int dst = w.splits.split(0);
             for (int k = 0; k < 6; k++) {
                 m.write32(dst + 4 * k, m.read32(pointers + 4 * k));
             }
         }
-        if (m.read8(m.read32(0xf4a) + 6) == 0) {
-            int column = m.read32(0xf46);
-            int clearCount = (short) m.read16(0xf44) < 0 ? 1 : 4;
+        if (w.spriteAnimationAt(w.cycle.records()).running() == 0) {
+            int column = w.cycle.group();
+            int clearCount = (short) w.cycle.groups() < 0 ? 1 : 4;
             for (int k = 0; k < clearCount; k++) {
-                m.write32(column + 0x12 * k, 0);
+                w.spriteAt(column + MapSprite.SIZE * k).position(0);
             }
         }
     }
 
     /** $103A: two sprite control words copied into the copper list (pointers at $1050). */
     static void copperSprites(GameMemory m) {
-        int sprite1 = m.read32(0x1050); // movem.l L_01050(pc): shown 2 bytes too low by the disassembler
-        int sprite2 = m.read32(0x1054);
-        int copper = m.read32(0x1058);
+        int sprite1 = m.mapWork.copperSprites.sprite1();
+        int sprite2 = m.mapWork.copperSprites.sprite2();
+        int copper = m.mapWork.copperSprites.copper();
         m.write16(copper, m.read16(sprite1));
         m.write16(copper + 4, m.read16(sprite1 + 2));
         m.write16(copper + 8, m.read16(sprite2));
@@ -751,73 +750,75 @@ public final class MapPorts {
     }
 
     /**
-     * $105C: Bubba on the map. Timer $10D4; once the scroll has stopped ($4DC = 0), his 4
-     * animation records ($187A) start (table $10DC, $24 frames), then he keeps walking
-     * (table $10E2, or $112C when $10D7 is set: facing left, columns from x + $30 going left).
+     * $105C: Bubba on the map (sprites 13-16). Once the scroll has stopped, his 4
+     * sprite animations (7-10) start (table $10DC, $24 frames), then he keeps walking
+     * (table $10E2, or $112C when he comes from the right: columns from x + $30 going left).
      */
     static void bubba(GameMemory m) {
-        int timer = (short) m.read16(0x10d4) - 1;
-        m.write16(0x10d4, timer);
+        MapWork w = m.mapWork;
+        int timer = (short) w.bubba.timer() - 1;
+        w.bubba.timer(timer);
         if (timer > 0) {
             return;
         }
         int script, frames;
-        if ((short) m.read16(0x10d6) >= 0) { // not started yet
-            if (m.read32(0x4dc) != 0) { // the scroll still moves
+        if ((short) w.bubba.flags() >= 0) { // not started yet
+            if (w.scroll.acceleration() != 0) { // the scroll still moves
                 return;
             }
-            m.write8(0x10d6, 0xff);
+            w.bubba.walking(0xff);
             for (int k = 0; k < 4; k++) {
-                int rec = 0x187a + 0xe * k;
-                m.write8(rec + 6, 0xff);
-                m.write8(rec + 8, 0);
-                m.write8(rec + 9, 1);
+                MapSpriteAnimation a = w.spriteAnimation(7 + k);
+                a.running(0xff);
+                a.step(0);
+                a.delay(1);
             }
             script = 0x10dc;
             frames = 0x24;
         } else {
-            script = m.read8(0x10d7) != 0 ? 0x112c : 0x10e2;
+            script = w.bubba.left() != 0 ? 0x112c : 0x10e2;
             frames = 0x18;
         }
-        boolean left = m.read8(0x10d7) != 0;
-        m.write16(0x10d4, frames);
-        int x = m.read16(0x10d8), y = m.read16(0x10da);
+        boolean left = w.bubba.left() != 0;
+        w.bubba.timer(frames);
+        int x = w.bubba.x(), y = w.bubba.y();
         int step = 0x10;
         if (left) {
             x += 0x30;
             step = 0xfff0;
         }
         for (int k = 0; k < 4; k++) {
-            newAnim(m, x + step * k, y, 0x18d0 + 0xea + 0x12 * k, script);
+            newAnim(m, x + step * k, y, w.sprite(13 + k), script);
         }
     }
 
     /**
      * $1176: on the maps after stage 4 ($7EF8 > 3), once the scroll is past $C7: the colours of
-     * the last part (tables $22BA, $17DE / $1808) are set once ($1212), and the two sprites of
-     * $1A30 are moved into the copper list ($1214) then cleared.
+     * the last part (tables $22BA, $17DE) are set once, and the two sprites of the last
+     * sprite are moved into the copper list then cleared.
      */
     static void lastStage(GameMemory m) {
         int stage = m.stage.get();
         if ((short) stage - 3 <= 0) {
             return;
         }
-        int copper = m.read32(0x1214);
-        boolean before = (short) m.read16(0x4d4) < 0xc7;
+        MapWork w = m.mapWork;
+        int copper = w.lastPart.copper();
+        boolean before = (short) (w.scroll.position() >>> 16) < 0xc7;
         m.write8(copper - 0x1a, before ? 0xff : 0);
         if (before) {
             return;
         }
-        if ((byte) m.read8(0x1212) >= 0) {
-            m.write8(0x1212, 0xff);
+        if ((byte) w.lastPart.coloursSet() >= 0) {
+            w.lastPart.coloursSet(0xff);
             for (int k = 0; k < 3; k++) {
-                m.write16(0x1a04 + 0x12 * k, 0x8c);
+                w.sprite(17 + k).y(0x8c);
             }
-            int colours = m.read32(0xe62);
+            int colours = w.splits.split(MapSplits.LAST_COLOURS);
             for (int k = 0; k < 8; k++) {
                 m.write16(colours + 2 + 4 * k, m.read16(0x22ba + 2 * k));
             }
-            int changes = 0x17de, targets = 0x1808;
+            int changes = 0x17de, target = 0;
             while (true) { // entries of $17DE (line, count, register, values): the sprite colours
                 int line = m.read16(changes);
                 changes += 2;
@@ -828,8 +829,7 @@ public final class MapPorts {
                 int reg = m.read16(changes + 2);
                 changes += 4 + 2 * (short) count;
                 int src = 0x22ac + (short) (reg - 0x1a2);
-                int dst = m.read32(targets);
-                targets += 4;
+                int dst = w.colourTargets.target(target++);
                 for (int k = ((count - 1) & 0xffff) + 1; k > 0; k--) {
                     m.write16(dst + 2, m.read16(src));
                     src += 2;
@@ -837,7 +837,7 @@ public final class MapPorts {
                 }
             }
         }
-        int sprite1 = m.read32(0x1a30), sprite2 = m.read32(0x1a34);
+        int sprite1 = w.sprite(LAST_SPRITE).control1(), sprite2 = w.sprite(LAST_SPRITE).control2();
         m.write16(copper, m.read16(sprite1));
         m.write16(sprite1, 0);
         m.write16(copper + 4, m.read16(sprite1 + 2));
@@ -849,48 +849,50 @@ public final class MapPorts {
     }
 
     /**
-     * $1218: a new animation in the first free record of the 8 at $1A80 ({@code x} / {@code y}
-     * written to {@code target}, then frame count from {@code script}, target, script). Returns
-     * the record, 0 when none is free.
+     * $1218: a new move in the first free one of the 8 ({@code x} / {@code y} given to the
+     * sprite {@code target}, then frame count from {@code script}, target, script). Returns it,
+     * null when none is free.
      */
-    static int newAnim(GameMemory m, int x, int y, int target, int script) {
-        for (int rec = ANIMS; rec < ANIMS + 8 * 0xc; rec += 0xc) {
-            if ((short) m.read16(rec) <= 0) {
-                m.write16(target, x);
-                m.write16(target + 2, y);
-                m.write16(rec, m.read16(script));
-                m.write32(rec + 2, target);
-                m.write32(rec + 6, script + 2);
-                m.write8(rec + 10, 0);
-                m.write8(rec + 11, 1);
-                return rec;
+    static MapMove newAnim(GameMemory m, int x, int y, MapSprite target, int script) {
+        for (int i = 0; i < MapWork.MOVES; i++) {
+            MapMove move = m.mapWork.move(i);
+            if ((short) move.frames() <= 0) {
+                target.x(x);
+                target.y(y);
+                move.frames(m.read16(script));
+                move.target(target.address);
+                move.script(script + 2);
+                move.step(0);
+                move.delay(1);
+                return move;
             }
         }
-        return 0;
+        return null;
     }
 
     /**
-     * $123C: the 8 animation records of $1A80 (frames left, target, script, step, delay):
+     * $123C: the 8 moves (frames left, target, script, step, delay):
      * when the delay runs out, the next step (dx, dy, delay) moves the target.
      */
     static void anims(GameMemory m) {
-        for (int rec = ANIMS; rec < ANIMS + 8 * 0xc; rec += 0xc) {
-            if ((short) m.read16(rec) <= 0) {
+        for (int i = 0; i < MapWork.MOVES; i++) {
+            MapMove move = m.mapWork.move(i);
+            if ((short) move.frames() <= 0) {
                 continue;
             }
-            int delay = (m.read8(rec + 0xb) - 1) & 0xff;
-            m.write8(rec + 0xb, delay);
+            int delay = (move.delay() - 1) & 0xff;
+            move.delay(delay);
             if (delay != 0) {
                 continue;
             }
-            m.write16(rec, m.read16(rec) - 1);
-            int stepAddr = 3 * m.read8(rec + 0xa) + m.read32(rec + 6);
+            move.frames(move.frames() - 1);
+            int stepAddr = 3 * move.step() + move.script();
             int dx = (byte) m.read8(stepAddr), dy = (byte) m.read8(stepAddr + 1);
-            m.write8(rec + 0xb, m.read8(stepAddr + 2));
-            int target = m.read32(rec + 2);
-            m.write16(target, m.read16(target) + dx);
-            m.write16(target + 2, m.read16(target + 2) + dy);
-            m.write8(rec + 0xa, m.read8(rec + 0xa) + 1);
+            move.delay(m.read8(stepAddr + 2));
+            MapSprite target = m.mapWork.spriteAt(move.target());
+            target.x(target.x() + dx);
+            target.y(target.y() + dy);
+            move.step(move.step() + 1);
         }
     }
 
@@ -901,17 +903,16 @@ public final class MapPorts {
      */
     static void scrollTo(GameMemory m, int target) {
         int goal = (target & 0xffff) << 16;
-        int pos = m.read32(0x4d4);
-        int maxSpeed = m.read32(0x4e0);
+        MapScroll s = m.mapWork.scroll;
+        int pos = s.position();
+        int maxSpeed = s.maxSpeed();
         int quarter = (goal - pos) >> 2;
         int divisor = quarter >>> 16; // the high word, after a swap
         int step = divisor == 0 ? 0 : (short) divu(maxSpeed, divisor); // ext.l
-        m.write32(0x4d4, pos);
-        m.write32(0x4d8, 0);
-        m.write32(0x4dc, step);
-        m.write32(0x4e0, maxSpeed);
-        m.write32(0x4e4, goal);
-        m.write32(0x4e8, goal - quarter);
+        s.speed(0);
+        s.acceleration(step);
+        s.target(goal);
+        s.slowAt(goal - quarter);
     }
 
     /**
@@ -922,8 +923,10 @@ public final class MapPorts {
      * the matching column of the lower part).
      */
     static void scrollStep(GameMemory m) {
-        int pos = m.read32(0x4d4), speed = m.read32(0x4d8), accel = m.read32(0x4dc), maxSpeed = m.read32(0x4e0);
-        int goal = m.read32(0x4e4), slowAt = m.read32(0x4e8);
+        MapWork w = m.mapWork;
+        MapScroll s = w.scroll;
+        int pos = s.position(), speed = s.speed(), accel = s.acceleration(), maxSpeed = s.maxSpeed();
+        int goal = s.target(), slowAt = s.slowAt();
         if (goal > pos) {
             if (pos < slowAt) {
                 speed += accel;
@@ -939,24 +942,23 @@ public final class MapPorts {
             speed = 0;
             accel = 0;
         }
-        m.write32(0x4d4, pos);
-        m.write32(0x4d8, speed);
-        m.write32(0x4dc, accel);
-        m.write32(0x4e0, maxSpeed);
+        s.position(pos);
+        s.speed(speed);
+        s.acceleration(accel);
 
         // picture 1 scrolls 6 times as fast as picture 2 (the high word of the position)
         int scroll1 = (pos * 6) >>> 16;
-        m.write16(0x4ec, scroll1);
-        int column1 = m.read32(0x1b82) + ((short) (scroll1 & 0xfff0) >> 3);
+        s.nearScroll(scroll1);
+        int column1 = w.pictures.picture1() + ((short) (scroll1 & 0xfff0) >> 3);
         int delay1 = -scroll1 & 0xf;
         int plane1 = delay1 == 0 ? column1 - 2 : column1;
         int scroll2 = pos >>> 16;
         int delay2 = -scroll2 & 0xf;
-        int plane2 = m.read32(0x1b86) + ((short) (scroll2 & 0xfff0) >> 3) - (delay2 == 0 ? 2 : 0);
+        int plane2 = w.pictures.picture2() + ((short) (scroll2 & 0xfff0) >> 3) - (delay2 == 0 ? 2 : 0);
         int bplcon1 = (delay2 << 4) | delay1;
         int lowerColumn = column1 + 0x2f40; // pushed: the source of the lower part's blit
         int lowerPlane = plane1 + 0x2f40;
-        int copper = m.read32(0xe66);
+        int copper = w.splits.split(MapSplits.LOWER);
         m.write16(copper + 2, bplcon1);
 
         // past $28, picture 1 is replaced by the scrolling column window of picture 2's speed
@@ -964,13 +966,13 @@ public final class MapPorts {
         if ((short) (scroll2 - 0x28) >= 0) {
             int col = (scroll2 - 0x20) & 0xffff;
             newColumn = 0xffff8000; // lea $8000.w: sign-extended (no blit of the lower part)
-            int old = m.read16(0x4ee);
+            int old = s.lastColumn();
             boolean partsFollow = false;
             if (scroll2 >>> 4 != old >>> 4) { // a 16-pixel column crossed: new colours
                 partsFollow = (short) col < 0x40;
-                m.write16(0x4ee, m.read16(0x4d4));
-                int colours = m.read32(0x4f6);
-                int dst = m.read32(0xe66) - 0x1e;
+                s.lastColumn(s.position() >>> 16);
+                int colours = w.parts.part(MapParts.COLOURS);
+                int dst = w.splits.split(MapSplits.LOWER) - 0x1e;
                 for (int k = 0; k < 7; k++) {
                     m.write16(0x632ea + 4 * k, m.read16(colours + 2 * k));
                     m.write16(dst + 4 * k, m.read16(colours + 2 * k));
@@ -980,7 +982,7 @@ public final class MapPorts {
             int colIndex = col >>> 4;
             newColumn += (short) (colIndex * 0x240);
             int word = ((colIndex + 0xf) * 2) & 0xffff;
-            plane1 = m.read32(0x1b82) + (short) word;
+            plane1 = w.pictures.picture1() + (short) word;
             column1 = plane1;
             int high = bplcon1 & 0xf0;
             if (high == 0) {
@@ -990,14 +992,14 @@ public final class MapPorts {
             if (partsFollow) { // the animated parts of the lower part follow the column
                 int index = (((word - 0x1e) & 0xffff) * 2) & 0xffff;
                 int parts = m.read16(0x2260 + (short) index);
-                int tile = m.read32(0x2270);
+                int tile = w.nextTile.get();
                 int offsets = 0x2242 + (short) m.read16(0x2260 + (short) index + 2);
                 for (int k = parts; k > 0; k--) {
-                    m.write32(tile + 6, column1 + 0x28 + (short) m.read16(offsets));
+                    w.tileAt(tile).target(column1 + 0x28 + (short) m.read16(offsets));
                     offsets += 2;
-                    tile += 0xe;
+                    tile += MapTile.SIZE;
                 }
-                m.write32(0x2270, tile);
+                w.nextTile.set(tile);
             }
         }
         m.write16(0x632ae, bplcon1);
@@ -1008,11 +1010,11 @@ public final class MapPorts {
         }
 
         // the sprites' x of the lower part's lines and of the objects follow picture 2
-        int negScroll = -(m.read16(0x4d4) & 0xfffc) & 0xffff;
+        int negScroll = -(s.position() >>> 16 & 0xfffc) & 0xffff;
         int hstart1 = (((negScroll + 0x180) & 0xffff) >>> 1) | 1;
-        int spriteList = m.read32(0x1b8a);
+        int spriteList = w.pictures.lowerList();
         for (int k = 0; k < 69; k++) {
-            m.write8(spriteList + (short) m.read16(0x1af6 + 2 * k) + 1, hstart1);
+            m.write8(spriteList + (short) w.lines.line(k) + 1, hstart1);
         }
         int hstart2 = (negScroll + 0x210) & 0xffff;
         if ((short) hstart2 > 0x1fc) {
@@ -1020,9 +1022,9 @@ public final class MapPorts {
         }
         hstart2 = (hstart2 >>> 1) | 1;
         for (int k = 0; k < 24; k++) {
-            m.write8(spriteList + (short) m.read16(0x1b0c + 2 * k) + 0xd, hstart2);
+            m.write8(spriteList + (short) w.lines.line(11 + k) + 0xd, hstart2);
         }
-        if (m.read8(0x1b80) == 0) {
+        if (w.pictures.still() == 0) {
             m.write32(CUSTOM + 0x44, -1);
             m.write16(CUSTOM + 0x66, 0x28);
             m.write32(CUSTOM + 0x40, 0x09000000);
@@ -1036,9 +1038,9 @@ public final class MapPorts {
                 m.write16(CUSTOM + 0x58, 0x4801);
             }
             int lower = 0, lowerMode = 0x900; // the lower part: cleared
-            int scroll = m.read16(0x4ec);
-            if ((short) scroll >= 0x430) { // the lower part's own picture ($52A) from $430 on
-                lower = m.read32(0x52a) + (short) (((scroll - 0x430) >>> 4) * 0x300);
+            int scroll = s.nearScroll();
+            if ((short) scroll >= 0x430) { // the lower part's own picture from $430 on
+                lower = w.parts.part(MapParts.LOWER) + (short) (((scroll - 0x430) >>> 4) * 0x300);
                 lowerMode = 0x9f0;
             }
             m.write16(CUSTOM + 0x40, lowerMode);

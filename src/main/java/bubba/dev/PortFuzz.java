@@ -33,6 +33,12 @@ public final class PortFuzz {
         }
         GameMemory m = emu.ram;
         M68k c = emu.cpu;
+        // the original calls the ports of its subroutines: -Dfuzz.original=hex,hex runs these on the 68000 too
+        for (String s : System.getProperty("fuzz.original", "").split(",")) {
+            if (!s.isEmpty()) {
+                c.hook(Integer.parseInt(s, 16), null);
+            }
+        }
         byte[] base = m.snapshot();
         int[] regs = c.saveRegisters();
         Random rnd = new Random(routine);
@@ -77,6 +83,8 @@ public final class PortFuzz {
                 m.write8(0x10ad9, rnd.nextInt(2));
                 m.write8(0x12c57, rnd.nextInt(256));
                 c.a[0] = 0xc750 + 2 + 0x16;
+            } else if (routine == 0xf7fe) {
+                setupStixHits(m, rnd);
             } else if (routine == 0xbea8) {
                 setupStix(m, rnd);
             } else {
@@ -258,6 +266,34 @@ public final class PortFuzz {
         m.write16(0x7ef8, r.nextInt(3) == 0 ? 2 : 0);
         m.write16(0xbda4, new int[]{0, 2, 0x14, 0x26, 0x34}[r.nextInt(5)]);
         m.write8(h + 0x55, r.nextBoolean() ? 0x80 : 0);
+    }
+
+    /** Stix's swing (0xF7FE): the level's objects around Bubba, with hit points; 0 to 32 particles. */
+    private static void setupStixHits(GameMemory m, Random r) {
+        int h = 0x10910;
+        int x = 1000 + r.nextInt(64), y = 500 + r.nextInt(64);
+        m.write32(h + 2, x << 16);
+        m.write32(h + 6, y << 16);
+        m.write32(h + 0x28, r.nextInt(0x100000) - 0x80000);
+        m.write16(0xbdba, r.nextInt(64) - 48);
+        m.write16(0xbdbc, r.nextInt(64) - 64);
+        int n = m.read16(0x17514);
+        for (int i = 0; i < n; i++) {
+            int o = m.read32(0x17516 + 4 * i);
+            m.write32(o + 2, (x + r.nextInt(160) - 80) << 16);
+            m.write32(o + 6, (y + r.nextInt(160) - 80) << 16);
+            m.write8(o + 0x9d, r.nextInt(4));
+            m.write16(o + 0x3a, r.nextInt(4) == 0 ? 5 : 0);
+        }
+        int used = r.nextInt(4) == 0 ? 32 : r.nextInt(33);
+        m.write16(0x175d8, used);
+        for (int i = 0; i < 40; i++) {
+            int p = 0x195d6 + 0x44 * (i + 1);
+            m.write16(p, i < used ? 3 : 0);
+            if (i < used) {
+                m.write32(0x175da + 4 * i, p);
+            }
+        }
     }
 
     private static void setup(GameMemory m, Random r) {

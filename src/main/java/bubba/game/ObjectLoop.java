@@ -30,7 +30,12 @@ final class ObjectLoop {
     static void register(Map<Integer, Ports.Port> ports) {
         ports.put(0xdee0, ObjectLoop::update);
         ports.put(0xdc90, c -> destroyLater(c.mem, c.mem.actor(c.a[5])));
-        ports.put(0xfb58, c -> effect(c.mem, c.mem.actor(c.a[5]), c.d[0]));
+        ports.put(0xfb58, c -> {
+            int last = effect(c.mem, c.mem.actor(c.a[5]), c.d[0]);
+            if (last != 0) {
+                c.a[1] = last + 0x44; // the end of the last particle: 0xF7FE uses it
+            }
+        });
         ports.put(0xfdba, ObjectLoop::particles);
     }
 
@@ -68,16 +73,20 @@ final class ObjectLoop {
 
     // ------------------------------------------------------------------ 0xFB58
 
-    /** 0xFB58: effect (particles) of the given type at the object o's position. */
-    static void effect(GameMemory m, Actor o, int type) {
+    /**
+     * 0xFB58: effect (particles) of the given type at the object o's position. Returns the last
+     * particle, or 0 (no particle, or a random burst).
+     */
+    static int effect(GameMemory m, Actor o, int type) {
         int a0 = 0x111a6 + 2 * (type & 0xffff);
         a0 += (short) m.read16(a0);
         int count = (short) m.read16(a0);
         a0 += 2;
         if (count < 0) {
             randomBurst(m, o, a0, count);
-            return;
+            return 0;
         }
+        int last = 0;
         for (int k = 0; k < count; k++) {
             int listCount = m.read16(PARTICLES);
             int p = m.read32(PARTICLES + 2);
@@ -89,6 +98,7 @@ final class ObjectLoop {
                 } while ((short) m.read16(p) > 0);
             }
             m.write32(PARTICLES + 2 + 4 * listCount, p);
+            last = p;
             int x = o.px(), y = o.py();
             int a = p;
             m.write16(a, 3);
@@ -142,6 +152,7 @@ final class ObjectLoop {
             m.write16(a + 44, cnt);
             m.write16(a + 46, 0);
         }
+        return last;
     }
 
     private static int lo(int v, int w) {

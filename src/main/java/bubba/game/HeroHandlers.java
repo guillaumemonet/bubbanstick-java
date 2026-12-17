@@ -118,7 +118,7 @@ final class HeroHandlers {
             Calls.scramble(c);
         });
         ports.put(0xf7fe, c -> {
-            stixHits(c, c.a[1]);
+            stixHits(c);
             Calls.scramble(c);
         });
     }
@@ -895,7 +895,7 @@ final class HeroHandlers {
         if (r16(W + 0x18) > 1) {
             return;
         }
-        stixHits(c, Bubba.ADDRESS);
+        stixHits(c);
     }
 
     /** 0xAA46: end of the throw / hit, back to the state saved in +$C (sub-state +$E). */
@@ -2021,12 +2021,8 @@ final class HeroHandlers {
      * 0xF7FE: the objects with hit points (+$9D) in Stix's swing box hit (2 points): effect $17
      * between Stix and the object, then either the "hurt" scripts of the type (definition +$18)
      * or a sound, the score and the object's end.
-     * <p>
-     * The original then writes the effect's position at -$C(a1) with a1 as 0xFB58 leaves it (the
-     * end of the last particle written); the port of 0xFB58 does not return a1, so the position
-     * goes to -$C of the caller's a1 ({@code a1}: Bubba from state $A, i.e. $10904).
      */
-    static void stixHits(M68k c, int a1) {
+    static void stixHits(M68k c) {
         GameMemory m = c.mem;
         bubba.world.Bubba h = m.bubba;
         int x0 = (short) (h.px() + m.read16(0xbdba) + h.pvx());
@@ -2047,11 +2043,11 @@ final class HeroHandlers {
             if (y1 <= top || y0 >= (short) (top + o.boxHeight())) {
                 continue;
             }
-            new HeroHandlers(c, 0, 0).hitObject(o, x0, y0, x1, y1, a1);
+            new HeroHandlers(c, 0, 0).hitObject(o, x0, y0, x1, y1);
         }
     }
 
-    private void hitObject(Actor o, int x0, int y0, int x1, int y1, int a1) {
+    private void hitObject(Actor o, int x0, int y0, int x1, int y1) {
         // the effect half way between the swing box's centre and the object's centre
         int cx = (short) (x0 + ((short) (x1 - x0) >> 1));
         int cy = (short) (y0 + ((short) (y1 - y0) >> 1));
@@ -2059,9 +2055,9 @@ final class HeroHandlers {
         int oy = (short) (o.py() + o.boxY() + ((short) o.boxHeight() >> 1));
         int px = (short) (cx + ((short) (ox - cx) >> 1));
         int py = (short) (cy + ((short) (oy - cy) >> 1));
-        effect(0x17, o);
-        w32(a1 - 0xc, swap(px)); // movem.w (sign-extended), swap
-        w32(a1 - 8, swap(py));
+        int particle = ObjectLoop.effect(m, o, 0x17); // always one particle
+        w32(particle + 0x38, swap(px)); // its position, instead of the object's
+        w32(particle + 0x3c, swap(py)); // (movem.w sign-extended, swap)
         int objX = o.px();
         int type = 0x111a6 + (short) (o.type() * 2);
         type += s16(type);

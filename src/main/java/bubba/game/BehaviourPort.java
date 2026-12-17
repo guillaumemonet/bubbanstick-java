@@ -308,31 +308,32 @@ final class BehaviourPort {
                 return endFrame(m, o, next);
             }
             case 0xe53e -> { // engine 4: move n, vx, vy (words) with map collisions
-                return collisionMove(m, o, a4, a4, false);
+                return collisionMove(m, o, a4, m.read16(a4), m.read16(a4 + 2), m.read16(a4 + 4), false);
             }
             case 0xe522 -> { // engine 4: same with vx, vy in bytes (expanded to $17CD8)
-                m.write16(0x17cd8, m.read16(a4));
-                m.write16(0x17cda, (byte) m.read8(a4 + 2));
-                m.write16(0x17cdc, (byte) m.read8(a4 + 3));
-                return collisionMove(m, o, a4, 0x17cd8, true);
+                int vx = (byte) m.read8(a4 + 2), vy = (byte) m.read8(a4 + 3);
+                m.layerSort.wordAt(0, m.read16(a4)); // where the original expands them
+                m.layerSort.wordAt(2, vx);
+                m.layerSort.wordAt(4, vy);
+                return collisionMove(m, o, a4, m.read16(a4), vx, vy, true);
             }
             default -> throw new IllegalStateException(String.format("behaviour handler $%X of %s", h, o));
         }
     }
 
     /**
-     * 0xE53E: operands (at {@code ops}): n (negative = keep the current velocity), vx, vy. The
+     * 0xE53E: operands: n ({@code count}; negative = keep the current velocity), vx, vy. The
      * object moves by its velocity, vertically then horizontally, each axis tested with 0xF222:
      * landing on a floor / ladder top sets +$64 and +$9F = 1, a ceiling +$9F = $FF, a wall +$9E =
      * $FF / 1 (the position is snapped to the block edge and that velocity cleared). Ends the
      * frame itself (0xE51C: script pointer stored, velocity kept).
      */
-    private static int collisionMove(GameMemory m, Actor o, int a4, int ops, boolean bytes) {
+    private static int collisionMove(GameMemory m, Actor o, int a4, int count, int vx, int vy, boolean bytes) {
         o.landed(0);
         o.mapHits(0);
-        boolean setVel = (short) m.read16(ops) >= 0;
+        boolean setVel = (short) count >= 0;
         if (setVel) {
-            o.vy(m.read16(ops + 4) << 16);
+            o.vy(vy << 16);
         }
         // vertical
         int y = o.y() + o.vy();
@@ -366,7 +367,7 @@ final class BehaviourPort {
         }
         // horizontal
         if (setVel) {
-            o.vx(m.read16(ops + 2) << 16);
+            o.vx(vx << 16);
         }
         int x = o.x() + o.vx() + o.carryX() + o.pushX();
         int xi = (short) (x >> 16);

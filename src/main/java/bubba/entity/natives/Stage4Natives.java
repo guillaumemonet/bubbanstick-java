@@ -2,6 +2,7 @@ package bubba.entity.natives;
 
 import bubba.cpu.GameMemory;
 import bubba.world.Actor;
+import bubba.world.ObjectList;
 
 import java.util.Map;
 
@@ -28,7 +29,7 @@ final class Stage4Natives {
         });
         r.put(0x12d64 - SET, (c, o, a4) -> { // Bubba is blown up; $12D5C from 8 particles on
             c.ram.bubba.vy(c.ram.bubba.vy() - 0x8000);
-            return (short) c.ram.read16(0x175d8) >= 8 ? 0x12d5c : a4;
+            return (short) c.ram.particles.count() >= 8 ? 0x12d5c : a4;
         });
         r.put(0x12f26 - SET, Stage4Natives::wander);
         r.put(0x12fd8 - SET, Stage4Natives::turnCounters);
@@ -522,14 +523,9 @@ final class Stage4Natives {
 
     /** $3E12: clear +$63 of every object of the two lists ($10AA8 and $10AAC: word n, n pointers). */
     static int clearLists63(NativeContext c, Actor o, int a4) {
-        for (int list : new int[] {0x10aa8, 0x10aac}) {
-            int a0 = c.ram.read32(list);
-            int n = c.ram.read16(a0);
-            a0 += 2;
-            for (int i = 0; i < n; i++) {
-                Actor obj = c.ram.actor(c.ram.read32(a0));
-                a0 += 4;
-                obj.kept(0);
+        for (ObjectList list : new ObjectList[]{c.ram.bigObjects, c.ram.objects}) {
+            for (int i = 0, n = list.count(); i < n; i++) {
+                list.get(i).kept(0);
             }
         }
         return a4;
@@ -653,7 +649,7 @@ final class Stage4Natives {
     /** $13522: Stix (out: $1750B bit 1) at most 8 pixels above and in front: animation $13554. */
     static int stixInside(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        if ((m.read8(0x1750b) & 2) != 0) {
+        if ((m.sensors.kindsLow() & 2) != 0) {
             int dx = (short) (m.stix.px() + 8 - o.px());
             int dy = (short) (o.py() - m.stix.py());
             if (dx >= 0 && dx <= 0x0a && dy >= 0 && dy <= 8) {

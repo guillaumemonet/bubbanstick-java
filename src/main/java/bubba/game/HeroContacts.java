@@ -19,13 +19,7 @@ import bubba.cpu.GameMemory;
  */
 final class HeroContacts {
 
-    private static final int LIST = 0x176c0;
-
     private HeroContacts() {
-    }
-
-    private static int w(GameMemory m, int a) {
-        return (short) m.read16(a);
     }
 
     // ------------------------------------------------------------------ 0xF5F6
@@ -40,9 +34,9 @@ final class HeroContacts {
         int y0 = (short) ((short) h.py() + (short) h.boxY());
         int x1 = (short) (x0 + (short) h.boxWidth());
         int y1 = (short) (y0 + (short) h.boxHeight());
-        int n = m.read16(LIST);
+        int n = m.contactObjects.count();
         for (int i = 0; i < n; i++) {
-            Actor o = m.actor(m.read32(LIST + 2 + 4 * i));
+            Actor o = m.contactObjects.get(i);
             int e = (short) ((short) o.px() + (short) o.boxX());
             if (x1 < e) {
                 continue;

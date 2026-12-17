@@ -14,15 +14,13 @@ import bubba.cpu.GameMemory;
  */
 final class BigObjects {
 
-    private static final int LIST = 0x17596;
-
     private BigObjects() {
     }
 
     static void update(GameMemory m) {
-        int n = m.read16(LIST);
+        int n = m.bigObjects.count();
         for (int i = 0; i < n; i++) { // bra to the dbra: n objects
-            one(m, m.actor(m.read32(LIST + 2 + 4 * i)));
+            one(m, m.bigObjects.get(i));
         }
     }
 

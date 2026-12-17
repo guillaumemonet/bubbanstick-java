@@ -23,10 +23,6 @@ final class StatusValues {
     private StatusValues() {
     }
 
-    private static int w(GameMemory m, int a) {
-        return (short) m.read16(a);
-    }
-
     /** movem.l (src), d2-d7 then movep.l to dst + 0, 8, ... $28: 24 bytes to every other byte. */
     private static void glyph(GameMemory m, int src, int dst) {
         for (int i = 0; i < 24; i++) {

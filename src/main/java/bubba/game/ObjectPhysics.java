@@ -17,10 +17,6 @@ final class ObjectPhysics {
     private ObjectPhysics() {
     }
 
-    private static int w(GameMemory m, int a) {
-        return (short) m.read16(a);
-    }
-
     // ------------------------------------------------------------------ 0xEAB6
 
     /** Snap of a coordinate (Actor part) against a block edge, before / after (+$14/$18 or $16/$1A). */

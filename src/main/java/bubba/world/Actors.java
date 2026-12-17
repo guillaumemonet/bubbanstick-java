@@ -11,6 +11,8 @@ public final class Actors {
 
     /** The small objects (kind 1) and the big ones (kind 2). */
     public static final int SMALL = 0x17ed8, SMALL_COUNT = 32, BIG = 0x1a0ba, BIG_COUNT = 16;
+    /** The particles. */
+    public static final int PARTICLES = 0x1961a, PARTICLE_COUNT = 40;
 
     private static final int FIRST = Fade.ADDRESS, END = BIG + BIG_COUNT * Actor.SIZE;
 
@@ -53,6 +55,23 @@ public final class Actors {
     public final Variable hurtKind;
     /** Speed of the sliding blocks, 16.16. */
     public final Variable slideSpeed;
+    /** The small objects, by layer. */
+    public final ObjectList objects;
+    /** The big objects. */
+    public final ObjectList bigObjects;
+    /** The particles. */
+    public final ObjectList particles;
+    /** The objects that stop the others. */
+    public final ObjectList solidObjects;
+    /** The objects that hurt Bubba or that he can take. */
+    public final ObjectList contactObjects;
+    /** The objects to remove at the end of the frame. */
+    public final ObjectList removedObjects;
+    /** The small objects created in this frame. */
+    public final ObjectList newObjects;
+    public final Sensors sensors;
+    public final Triggers triggers;
+    public final LayerSort layerSort;
     /** Every record with a state. */
     private final java.util.List<Record> all = new java.util.ArrayList<>();
     /** The record that holds the address FIRST + i. */
@@ -90,11 +109,24 @@ public final class Actors {
         bigJumped = add(new Variable(memory, 0xdc8e, 1));
         hurtKind = add(new Variable(memory, 0xf774, 2));
         slideSpeed = add(new Variable(memory, 0x1089c, 4));
+        objects = add(new ObjectList(memory, 0x17514, 0x82));
+        bigObjects = add(new ObjectList(memory, 0x17596, 0x42));
+        particles = add(new ObjectList(memory, 0x175d8, 0xa2));
+        solidObjects = add(new ObjectList(memory, 0x1767a, 0x46));
+        contactObjects = add(new ObjectList(memory, 0x176c0, 0xc2));
+        removedObjects = add(new ObjectList(memory, 0x17782, 0xc2));
+        newObjects = add(new ObjectList(memory, 0x17844, 0x82));
+        sensors = add(new Sensors(memory));
+        triggers = add(new Triggers(memory));
+        layerSort = add(new LayerSort(memory));
         for (int i = 0; i < SMALL_COUNT; i++) {
             add(new Actor(memory, SMALL + i * Actor.SIZE, Actor.SIZE));
         }
         for (int i = 0; i < BIG_COUNT; i++) {
             add(new Actor(memory, BIG + i * Actor.SIZE, Actor.SIZE));
+        }
+        for (int i = 0; i < PARTICLE_COUNT; i++) {
+            add(new Particle(memory, PARTICLES + i * Particle.SIZE, Particle.SIZE));
         }
     }
 
@@ -121,6 +153,12 @@ public final class Actors {
     public Actor at(int address) {
         address &= 0xffffff;
         return owner(address) instanceof Actor o && o.address == address ? o : new Actor(memory, address, 0);
+    }
+
+    /** The particle at an address, in the same way. */
+    public Particle particle(int address) {
+        address &= 0xffffff;
+        return owner(address) instanceof Particle p && p.address == address ? p : new Particle(memory, address, 0);
     }
 
     /** Every state copied to the memory image (snapshot). */

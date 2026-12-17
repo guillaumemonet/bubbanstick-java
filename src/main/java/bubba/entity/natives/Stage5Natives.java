@@ -2,6 +2,7 @@ package bubba.entity.natives;
 
 import bubba.cpu.GameMemory;
 import bubba.world.Actor;
+import bubba.world.ObjectList;
 
 import java.util.Map;
 
@@ -98,7 +99,7 @@ final class Stage5Natives {
      * the long at $17506, jump to script $3466; else continue.
      */
     static int heldCheck(NativeContext c, Actor o, int a4) {
-        if ((c.ram.read8(0x1750b) & 0x20) != 0 && c.ram.read32(0x17506) == o.address) {
+        if ((c.ram.sensors.kindsLow() & 0x20) != 0 && c.ram.sensors.pushed() == o.address) {
             return SET + 0x3466;
         }
         return a4;
@@ -142,13 +143,9 @@ final class Stage5Natives {
      */
     static int clearListFlags(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        for (int list : new int[] {0x10aa8, 0x10aac}) {
-            int p = m.read32(list);
-            int n = m.read16(p);             // move.w (a0)+,d1 / bra dbra -> n iterations
-            p += 2;
-            for (int i = 0; i < n; i++) {
-                m.actor(m.read32(p)).kept(0); // movea.l (a0)+,a1 / clr.b $63(a1)
-                p += 4;
+        for (ObjectList list : new ObjectList[]{m.bigObjects, m.objects}) {
+            for (int i = 0, n = list.count(); i < n; i++) {
+                list.get(i).kept(0);
             }
         }
         return a4;

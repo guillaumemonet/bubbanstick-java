@@ -40,8 +40,8 @@ public final class LevelStart {
         m.heroPicture.facingWord(0);
         if (m.levelEnd.again() == 0) {
             m.write32(0x833e, 0x6cd8); // the input routine: none
-            m.write32(0x10aa8, 0x17596);
-            m.write32(0x10aac, 0x17514);
+            m.write32(0x10aa8, m.bigObjects.address); // the original code finds its lists there
+            m.write32(0x10aac, m.objects.address);
             m.clock.frames(0);
         }
         m.write32(0x5a6e, 0);

@@ -28,8 +28,6 @@ import bubba.cpu.GameMemory;
  */
 final class StixPort {
 
-    private static final int FLAGS = 0x1750b;
-
     private StixPort() {
     }
 
@@ -51,8 +49,8 @@ final class StixPort {
         }
 
         void flag(int bit, boolean on) {
-            int v = m.read8(FLAGS);
-            m.write8(FLAGS, on ? v | (1 << bit) : v & ~(1 << bit));
+            int v = m.sensors.kindsLow();
+            m.sensors.kindsLow(on ? v | (1 << bit) : v & ~(1 << bit));
         }
     }
 
@@ -382,7 +380,7 @@ final class StixPort {
     private static void collide(St s) {
         GameMemory m = s.m;
         int x = (short) s.m.stix.px(), y = (short) s.m.stix.py();
-        if ((m.read8(FLAGS) & 4) == 0) {
+        if ((m.sensors.kindsLow() & 4) == 0) {
             return;
         }
         int x0 = x - 4, y0 = y - 4, x1 = x + 4, y1 = y + 4;
@@ -409,9 +407,9 @@ final class StixPort {
                 // solid objects against the box
                 int d0 = (short) s.m.stixBox.left(), d1 = (short) s.m.stixBox.top();
                 int d2 = (short) s.m.stixBox.right(), b3 = (short) s.m.stixBox.bottom();
-                int n = m.read16(0x1767a);
+                int n = m.solidObjects.count();
                 for (int i = 0; i < n; i++) {
-                    Actor o = m.actor(m.read32(0x1767c + 4 * i));
+                    Actor o = m.solidObjects.get(i);
                     int e = (short) (o.px() + o.boxX());
                     if (d2 <= e) {
                         continue;
@@ -448,9 +446,9 @@ final class StixPort {
     private static void enemies(St s) {
         GameMemory m = s.m;
         int x = (short) m.stix.px(), y = (short) m.stix.py();
-        int n = m.heroState.state() == 0x34 ? 0 : m.read16(0x17514);
+        int n = m.heroState.state() == 0x34 ? 0 : m.objects.count();
         for (int i = 0; i < n; i++) {
-            Actor o = m.actor(m.read32(0x17516 + 4 * i));
+            Actor o = m.objects.get(i);
             if (o.strength() != 0 && o.timer() == 0 && inside(o, x - 0xc, y - 4, x + 0xc, y + 4)) {
                 hit(s, o);
             }

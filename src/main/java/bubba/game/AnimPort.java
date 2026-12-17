@@ -198,7 +198,7 @@ final class AnimPort {
                     int b = o.solidity();
                     o.solidity(b & ~1);
                     if ((b & 1) != 0) {
-                        removeSwap(m, 0x1767a, o);
+                        m.solidObjects.remove(o);
                     }
                 }
                 case 0x8c -> { // show sprite f*2 for n frames
@@ -220,9 +220,7 @@ final class AnimPort {
                     int b = o.solidity();
                     o.solidity(b | 1);
                     if ((b & 1) == 0) {
-                        int n = m.read16(0x1767a);
-                        m.write16(0x1767a, n + 1);
-                        m.write32(0x1767c + 4 * n, o.address);
+                        m.solidObjects.add(o);
                     }
                 }
                 case 0x94 -> { // sound d0, d1, d2 (0x7BCA)
@@ -256,19 +254,6 @@ final class AnimPort {
                 child.behaviour(0xe286);
             }
             default -> { }
-        }
-    }
-
-    /** "subq.w #1,(a0); ... cmpa.l (a0)+,a5; bne; move.l d0,-(a0)": last entry into the hole. */
-    static void removeSwap(GameMemory m, int list, Actor o) {
-        int n = (m.read16(list) - 1) & 0xffff;
-        m.write16(list, n);
-        int last = m.read32(list + 2 + 4 * n);
-        for (int i = 0; i <= n; i++) {
-            if (m.read32(list + 2 + 4 * i) == o.address) {
-                m.write32(list + 2 + 4 * i, last);
-                return;
-            }
         }
     }
 }

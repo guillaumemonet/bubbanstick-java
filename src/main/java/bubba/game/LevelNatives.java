@@ -1,6 +1,7 @@
 package bubba.game;
 
 import bubba.world.Actor;
+import bubba.world.Particle;
 
 import static bubba.game.Regs.*;
 
@@ -391,9 +392,9 @@ final class LevelNatives {
         r.particle(0x124f0, (m, p) -> setGate(m, p, 0x12d51, true));
         r.particle(0x12500, (m, p) -> setGate(m, p, 0x12d51, false));
         r.particle(0x12610, (m, p) -> { // the particle's position kept at $12D5E
-            m.write16(0x12d5e, m.read16(p + 0x38));
-            m.write16(0x12d60, m.read16(p + 0x3c));
-            m.write32(p + 2, 0);
+            m.write16(0x12d5e, p.px());
+            m.write16(0x12d60, p.py());
+            p.callback(0);
         });
         r.action(0x13300, LevelNatives::pushBlock);
         r.action(0x13536, (m, o) -> o.carrierRef(o.vy()));
@@ -479,11 +480,11 @@ final class LevelNatives {
      * $1249A / $124AA / $124F0 / $12500: a gate (particle p) opens or closes with the flag byte
      * (negative = go: speed 7 when opening, else 0, and the motion $16DB4, no callback).
      */
-    private static void setGate(GameMemory g, int p, int flag, boolean opening) {
+    private static void setGate(GameMemory g, Particle p, int flag, boolean opening) {
         if ((byte) g.read8(flag) < 0) {
-            g.write16(p + 0x40, opening ? 7 : 0);
-            g.write32(p + 0x14, 0x16db4);
-            g.write32(p + 2, 0);
+            p.motionTimer(opening ? 7 : 0);
+            p.motion(0x16db4);
+            p.callback(0);
         }
     }
 

@@ -16,29 +16,23 @@ import bubba.cpu.GameMemory;
  */
 final class SolidObjects {
 
-    private static final int LIST = 0x1767a;
-
     private SolidObjects() {
     }
 
-    private static int w(GameMemory m, int a) {
-        return (short) m.read16(a);
-    }
-
     static void run(GameMemory m) {
-        int count = m.read16(LIST);
+        int count = m.solidObjects.count();
         if ((m.stix.solidity() & 0x80) != 0) {
             m.stix.boxX((short) m.stix.direction() >= 8 ? 0xfffe : 0xffe2);
             m.stix.boxWidth(0x20);
-            m.write32(LIST + 2 + 4 * count, Stix.ADDRESS);
+            m.solidObjects.slot(count, Stix.ADDRESS);
             count = (count + 1) & 0xffff;
         }
         if (count == 0) {
             return;
         }
-        int n = m.read16(0x17514);
+        int n = m.objects.count();
         for (int i = 0; i < n; i++) {
-            Actor o = m.actor(m.read32(0x17516 + 4 * i));
+            Actor o = m.objects.get(i);
             if ((o.solidity() & 0x80) == 0) {
                 continue;
             }
@@ -52,7 +46,7 @@ final class SolidObjects {
         int y0 = (short) ((short) o.py() + (short) o.boxY());
         int y1 = (short) (y0 + (short) o.boxHeight());
         for (int j = 0; j < count; j++) {
-            Actor s = m.actor(m.read32(LIST + 2 + 4 * j));
+            Actor s = m.solidObjects.get(j);
             if (s == o) {
                 continue;
             }

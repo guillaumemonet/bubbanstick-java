@@ -116,9 +116,9 @@ public final class Ports {
         }, 0, 3));
         PORTS.put(0xdc90, c -> ObjectLoop.destroyLater(c.mem, object(c)));
         PORTS.put(0xfb58, c -> {
-            int last = ObjectLoop.effect(c.mem, object(c), c.d[0]);
-            if (last != 0) {
-                c.a[1] = last + 0x44; // the end of the last particle: 0xF7FE uses it
+            bubba.world.Particle last = ObjectLoop.effect(c.mem, object(c), c.d[0]);
+            if (last != null) {
+                c.a[1] = last.address + 0x44; // the end of the last particle: 0xF7FE uses it
             }
         });
         PORTS.put(0x103d8, result(c -> { // a2 = record; d5 and the condition codes
@@ -169,10 +169,10 @@ public final class Ports {
         plain(0x10354, Respawn::killAll);
         plain(0x103aa, Respawn::rearm);
         plain(0x10268, Respawn::window);
-        plain(0x10184, m -> Respawn.forward(m, m.camera.py(), 4, 0x160));
-        plain(0x101bc, m -> Respawn.forward(m, m.camera.px(), 2, 0x1a0));
-        plain(0x101f4, m -> Respawn.backward(m, m.camera.py(), 4, 0x160));
-        plain(0x1022e, m -> Respawn.backward(m, m.camera.px(), 2, 0x1a0));
+        plain(0x10184, m -> Respawn.forward(m, false));
+        plain(0x101bc, m -> Respawn.forward(m, true));
+        plain(0x101f4, m -> Respawn.backward(m, false));
+        plain(0x1022e, m -> Respawn.backward(m, true));
         PORTS.put(0x79ee, result(c -> { // display request (palette fade) at $42A2
             Fades.request(c.mem, c.a[0], c.a[1], c.d[0], c.a[2]);
             c.a[3] = 0x42a2 + 18;
@@ -227,7 +227,7 @@ public final class Ports {
         // object in a5, script position in a4 (in and out)
         level.scripts.keySet().forEach(addr -> install(cpu, addr,
                 result(c -> c.a[4] = level.script(addr, object(c), c.a[4]), 12)));
-        level.particles.keySet().forEach(addr -> install(cpu, addr, c -> level.particle(addr, c.a[0])));
+        level.particles.keySet().forEach(addr -> install(cpu, addr, c -> level.particle(addr, c.mem.particle(c.a[0]))));
         level.blocks.keySet().forEach(addr -> install(cpu, addr, c -> level.blockAnimation(addr, c.a[0])));
         level.starts.keySet().forEach(addr -> install(cpu, addr, c -> level.start(addr)));
     }

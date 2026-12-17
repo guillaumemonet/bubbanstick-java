@@ -147,14 +147,6 @@ final class HeroHandlers {
         return (short) m.read16(a);
     }
 
-    private int r32(int a) {
-        return m.read32(a);
-    }
-
-    private void w8(int a, int v) {
-        m.write8(a, v);
-    }
-
     private void w16(int a, int v) {
         m.write16(a, v);
     }
@@ -1003,9 +995,9 @@ final class HeroHandlers {
         int y0 = (short) (-0x40 + bubba.py());
         int x1 = (short) (bubba.boxWidth() + x0);
         int y1 = (short) (0x20 + y0);
-        int n = r16(0x1767a);
+        int n = m.solidObjects.count();
         for (int i = 0; i < n; i++) {
-            Actor o = m.actor(r32(0x1767c + 4 * i));
+            Actor o = m.solidObjects.get(i);
             int left = (short) (o.px() + o.boxX());
             if (x1 <= left) {
                 continue;
@@ -1367,8 +1359,8 @@ final class HeroHandlers {
 
     // ------------------------------------------------------------------ states 1A-22: Stix actions
 
-    private void flag1750b(int bit) {
-        w8(0x1750b, r8(0x1750b) | (1 << bit));
+    private void sensor(int bit) {
+        m.sensors.kindsLow(m.sensors.kindsLow() | (1 << bit));
     }
 
     /** 0xB1D8. */
@@ -1404,7 +1396,7 @@ final class HeroHandlers {
         if (m.heroWork.wordAt(2) != 0xc) {
             bubba.gesture(bubba.gesture() - 2);
         }
-        flag1750b(1);
+        sensor(1);
     }
 
     /** 0xB238: end of the action, back to standing (or crouching). */
@@ -1425,7 +1417,7 @@ final class HeroHandlers {
         }
         int x = (short) m.heroWork.wordAt(0);
         if (x <= 3 && x >= 2) {
-            flag1750b(1);
+            sensor(1);
         }
         bubba.gesture(bubba.gesture() + 1);
         if ((byte) bubba.gesture() < 3) {
@@ -1468,7 +1460,7 @@ final class HeroHandlers {
             sub = 4;
             m.heroWork.wordAt(0, m.heroWork.wordAt(0) + 8);
         }
-        flag1750b(6);
+        sensor(6);
     }
 
     /** 0xB2CA. */
@@ -1484,7 +1476,7 @@ final class HeroHandlers {
             return;
         }
         if (m.heroWork.wordAt(0) == 3) {
-            flag1750b(5);
+            sensor(5);
         }
         advance(2);
     }
@@ -1762,7 +1754,7 @@ final class HeroHandlers {
         if ((bubba.py() & 0xf) != 0) {
             return false;
         }
-        Actor obj = m.actor(r32(0x17506));
+        Actor obj = m.actor(m.sensors.pushed());
         if (obj.exists()) {
             int dy = (short) (obj.py() + obj.boxY() + obj.boxHeight() - bubba.py());
             if (dy < 0) {
@@ -1801,7 +1793,7 @@ final class HeroHandlers {
      * {@code state}, its timer {@code time}.
      */
     private void climbStep(int state, int time) {
-        Actor obj = m.actor(r32(0x17506));
+        Actor obj = m.actor(m.sensors.pushed());
         if (obj.exists()) {
             if ((short) obj.boxHeight() >= 0x30) {
                 climbHigh(state, time);
@@ -1871,7 +1863,7 @@ final class HeroHandlers {
         stix.px(dx + bubba.px());
         stix.py(dy + bubba.py());
         m.heroWork.wordAt(0, time);
-        Actor obj = m.actor(r32(0x17506));
+        Actor obj = m.actor(m.sensors.pushed());
         if (obj.exists() && (state & 0xffff) != 0x1a) {
             stix.target(obj.address);
             obj.stuckByStix(0xff);
@@ -1884,8 +1876,8 @@ final class HeroHandlers {
         if (facingLeft()) {
             dx = -dx;
         }
-        w16(0x17510, dx + bubba.px());
-        w16(0x17512, dy + bubba.py());
+        m.sensors.pointX(dx + bubba.px());
+        m.sensors.pointY(dy + bubba.py());
     }
 
     // ------------------------------------------------------------------ 0xBDEA
@@ -1951,9 +1943,9 @@ final class HeroHandlers {
         int y0 = (short) (h.py() + m.heroWork.wordAt(0x16));
         int x1 = (short) (x0 + 0x2a);
         int y1 = (short) (y0 + 0x40);
-        int n = m.read16(0x17514);
+        int n = m.objects.count();
         for (int i = 0; i < n; i++) {
-            Actor o = m.actor(m.read32(0x17516 + 4 * i));
+            Actor o = m.objects.get(i);
             if (o.strength() == 0 || o.timer() != 0) {
                 continue;
             }
@@ -1977,9 +1969,9 @@ final class HeroHandlers {
         int oy = (short) (o.py() + o.boxY() + ((short) o.boxHeight() >> 1));
         int px = (short) (cx + ((short) (ox - cx) >> 1));
         int py = (short) (cy + ((short) (oy - cy) >> 1));
-        int particle = ObjectLoop.effect(m, o, 0x17); // always one particle
-        w32(particle + 0x38, swap(px)); // its position, instead of the object's
-        w32(particle + 0x3c, swap(py)); // (movem.w sign-extended, swap)
+        bubba.world.Particle particle = ObjectLoop.effect(m, o, 0x17); // always one particle
+        particle.x(swap(px)); // its position, instead of the object's
+        particle.y(swap(py)); // (movem.w sign-extended, swap)
         int objX = o.px();
         int type = 0x111a6 + (short) (o.type() * 2);
         type += s16(type);

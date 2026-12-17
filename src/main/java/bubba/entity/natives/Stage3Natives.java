@@ -250,7 +250,7 @@ final class Stage3Natives {
      */
     static int heroInside(NativeContext c, Actor o, int a4) {
         o.varByte(0);
-        if ((c.ram.read8(0x1750b) & 2) == 0) {
+        if ((c.ram.sensors.kindsLow() & 2) == 0) {
             return a4;
         }
         int a = (short) (o.px() - 8), b = (short) c.ram.stix.px();

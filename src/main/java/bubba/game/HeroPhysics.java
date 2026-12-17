@@ -1,6 +1,7 @@
 package bubba.game;
 
 import bubba.world.Actor;
+import bubba.world.ObjectList;
 import bubba.world.Bubba;
 import bubba.world.Stix;
 
@@ -51,26 +52,6 @@ final class HeroPhysics {
         return m.read16(a);
     }
 
-    private int s16(int a) {
-        return (short) m.read16(a);
-    }
-
-    private int r32(int a) {
-        return m.read32(a);
-    }
-
-    private void w8(int a, int v) {
-        m.write8(a, v);
-    }
-
-    private void w16(int a, int v) {
-        m.write16(a, v);
-    }
-
-    private void w32(int a, int v) {
-        m.write32(a, v);
-    }
-
     private void bset70(int bit) {
         bubba.sides(bubba.sides() | (1 << bit));
     }
@@ -103,7 +84,7 @@ final class HeroPhysics {
 
     private void move() {
         m.motion.wasOnGround(bubba.onGround());
-        w32(0x17506, 0);
+        m.sensors.pushed(0);
         bubba.landed(0);
         bubba.onStix(0);
         int x = bubba.x();
@@ -586,7 +567,7 @@ final class HeroPhysics {
         int x1 = (short) (x0 + bubba.boxWidth());
         int y0 = (short) (y + bubba.boxY());
         int y1 = (short) (y0 + bubba.boxHeight());
-        int n = r16(0x1767a);
+        int n = m.solidObjects.count();
         int relSpeed = 0; // a3: Bubba's x speed when the map in front is free, else 0
         if (n != 0 && (mode & 0xffff) == 0) {
             int width = (short) m.level.rowBytes();
@@ -623,7 +604,7 @@ final class HeroPhysics {
             return false;
         }
         for (int i = 0; i < n; i++) {
-            Actor o = m.actor(r32(0x1767c + 4 * i));
+            Actor o = m.solidObjects.get(i);
             int left = (short) (o.px() + o.boxX());
             if (x1 < left) {
                 continue;
@@ -737,7 +718,7 @@ final class HeroPhysics {
         }
         bubba.vx((to << 16) - bubba.x());
         bubba.contacts(bubba.contacts() | (o.flags() & 0xf801));
-        w32(0x17506, o.address);
+        m.sensors.pushed(o.address);
         bubba.running(0);
         return false;
     }
@@ -929,10 +910,10 @@ final class HeroPhysics {
         int bottom = (short) (ty + bubba.boxY() + bubba.boxHeight());
         Actor carrier = null;
         int best = (short) m.motion.carrierTop(); // a6: the highest top so far (as Bubba's y)
-        for (int list : new int[]{0x17514, 0x17596}) {
-            int n = r16(list);
+        for (ObjectList list : new ObjectList[]{m.objects, m.bigObjects}) {
+            int n = list.count();
             for (int i = 0; i < n; i++) {
-                Actor o = m.actor(r32(list + 2 + 4 * i));
+                Actor o = list.get(i);
                 if ((o.solidity() & 2) == 0) {
                     continue;
                 }

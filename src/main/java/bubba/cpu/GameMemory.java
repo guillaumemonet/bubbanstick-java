@@ -13,19 +13,24 @@ import bubba.world.HeroPicture;
 import bubba.world.HeroState;
 import bubba.world.HeroWork;
 import bubba.world.Keyboard;
+import bubba.world.LayerSort;
 import bubba.world.LevelClock;
 import bubba.world.LevelEnd;
 import bubba.world.LevelState;
 import bubba.world.MapTables;
 import bubba.world.Motion;
+import bubba.world.ObjectList;
+import bubba.world.Particle;
 import bubba.world.Player;
 import bubba.world.Random;
 import bubba.world.Record;
 import bubba.world.Screen;
 import bubba.world.ScriptVariables;
+import bubba.world.Sensors;
 import bubba.world.Status;
 import bubba.world.Stix;
 import bubba.world.StixBox;
+import bubba.world.Triggers;
 import bubba.world.Variable;
 
 /**
@@ -66,6 +71,23 @@ public final class GameMemory {
     public final Status status = actors.status;
     public final ScriptVariables script = actors.script;
     public final LevelClock clock = actors.clock;
+    /** The small objects, by layer. */
+    public final ObjectList objects = actors.objects;
+    /** The big objects. */
+    public final ObjectList bigObjects = actors.bigObjects;
+    /** The particles. */
+    public final ObjectList particles = actors.particles;
+    /** The objects that stop the others. */
+    public final ObjectList solidObjects = actors.solidObjects;
+    /** The objects that hurt Bubba or that he can take. */
+    public final ObjectList contactObjects = actors.contactObjects;
+    /** The objects to remove at the end of the frame. */
+    public final ObjectList removedObjects = actors.removedObjects;
+    /** The small objects created in this frame. */
+    public final ObjectList newObjects = actors.newObjects;
+    public final Sensors sensors = actors.sensors;
+    public final Triggers triggers = actors.triggers;
+    public final LayerSort layerSort = actors.layerSort;
     public final Contacts contacts = actors.contacts;
     /** Index of the stage, 0-4. */
     public final Variable stage = actors.stage;
@@ -90,6 +112,11 @@ public final class GameMemory {
     /** The actor at an address kept in the level data (lists, script variables): see {@link Actors#at}. */
     public Actor actor(int address) {
         return actors.at(address);
+    }
+
+    /** The particle at an address: see {@link Actors#particle}. */
+    public Particle particle(int address) {
+        return actors.particle(address);
     }
 
     /**

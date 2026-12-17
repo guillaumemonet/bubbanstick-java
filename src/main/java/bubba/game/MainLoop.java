@@ -1,6 +1,7 @@
 package bubba.game;
 
 import bubba.cpu.GameMemory;
+import bubba.world.Sensors;
 
 /**
  * 0x3AF0: one turn of the game's main loop, in Java. The VBL waits are not part of the logic; the
@@ -112,21 +113,22 @@ public final class MainLoop {
     private static boolean rest(GameMemory m) {
         BlockAnims.run(m);           // 0xC6B4
         ObjectLoop.update(m);        // 0xDEE0
-        int flags = 0x1750b;
+        Sensors sensors = m.sensors;
         if (m.bubba.holdsStix() == 0) {
-            m.write8(flags, m.read8(flags) & 0xf9);
+            sensors.kindsLow(sensors.kindsLow() & ~(Sensors.STIX | Sensors.STIX_BOX));
             StixPort.run(m);         // 0xBEA8
         } else {
-            m.write8(flags, m.read8(flags) & 0xfb);
+            sensors.kindsLow(sensors.kindsLow() & ~Sensors.STIX_BOX);
         }
         BigObjects.update(m);        // 0xF04E
-        m.write8(flags, (m.read8(flags) & 6) | 0x19);
+        sensors.kindsLow((sensors.kindsLow() & (Sensors.STIX | Sensors.STIX_BOX))
+                | Sensors.BUBBA | Sensors.BIG_OBJECTS | Sensors.OBJECTS);
         if (m.status.dead() != 0 || m.heroState.state() == 0x32) {
-            m.write8(flags, m.read8(flags) & ~1);
+            sensors.kindsLow(sensors.kindsLow() & ~Sensors.BUBBA);
         }
         SolidObjects.run(m);         // 0xF9A2
         if (m.bubba.holdsStix() != 0) {
-            m.write8(flags, m.read8(flags) & 0xfd);
+            sensors.kindsLow(sensors.kindsLow() & ~Sensors.STIX);
         }
         HeroStates.frame(m);         // 0x9EFA
         HeroPhysics.move(m);         // 0xD042

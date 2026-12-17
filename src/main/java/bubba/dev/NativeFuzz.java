@@ -157,13 +157,13 @@ public final class NativeFuzz {
         // "held object" pointer: sometimes this very object
         ram.write32(0x17506, r.nextBoolean() ? o.address : 0x5c100);
         // two small object lists (count + pointers) for the routines that walk them
-        ram.write32(0x10aa8, 0x5c000);
-        ram.write32(0x10aac, 0x5c040);
-        ram.write16(0x5c000, 2);
-        ram.write32(0x5c002, 0x5c100);
-        ram.write32(0x5c006, 0x5c200);
-        ram.write16(0x5c040, r.nextInt(2));
-        ram.write32(0x5c042, o.address);
+        ram.write32(0x10aa8, 0x17596);
+        ram.write32(0x10aac, 0x17514);
+        ram.write16(0x17596, 2);
+        ram.write32(0x17598, 0x5c100);
+        ram.write32(0x1759c, 0x5c200);
+        ram.write16(0x17514, r.nextInt(2));
+        ram.write32(0x17516, o.address);
         for (int i = 0; i < 0xc0; i++) {
             ram.write8(0x5c100 + i, r.nextInt(256));
             ram.write8(0x5c200 + i, r.nextInt(256));

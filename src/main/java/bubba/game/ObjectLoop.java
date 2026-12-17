@@ -1,6 +1,9 @@
 package bubba.game;
 
 import bubba.world.Actor;
+import bubba.world.Actors;
+import bubba.world.ObjectList;
+import bubba.world.Particle;
 
 import static bubba.game.Regs.*;
 
@@ -19,16 +22,14 @@ import bubba.cpu.GameMemory;
  */
 final class ObjectLoop {
 
-    private static final int PARTICLES = 0x175d8;
-
     private ObjectLoop() {
     }
 
     /** 0xDEE0. */
     static void update(GameMemory m) {
-        int n = m.read16(0x17514);
+        int n = m.objects.count();
         for (int i = 0; i < n; i++) {
-            Actor o = m.actor(m.read32(0x17516 + 4 * i));
+            Actor o = m.objects.get(i);
             if (o.timer() != 0) {
                 o.timer(o.timer() - 1);
             }
@@ -45,98 +46,92 @@ final class ObjectLoop {
 
     /** 0xDC90. */
     static void destroyLater(GameMemory m, Actor o) {
-        int n = (short) m.read16(0x17782);
+        ObjectList removed = m.removedObjects;
+        int n = (short) removed.count();
         for (int i = 0; i < n; i++) {
-            if (m.read32(0x17784 + 4 * i) == o.address) {
+            if (removed.slot(i) == o.address) {
                 return;
             }
         }
-        m.write16(0x17782, n + 1);
-        m.write32(0x17784 + 4 * (n & 0xffff), o.address);
+        removed.add(o);
     }
 
     // ------------------------------------------------------------------ 0xFB58
 
     /**
      * 0xFB58: effect (particles) of the given type at the object o's position. Returns the last
-     * particle, or 0 (no particle, or a random burst).
+     * particle, or null (no particle, or a random burst).
      */
-    static int effect(GameMemory m, Actor o, int type) {
+    static Particle effect(GameMemory m, Actor o, int type) {
         int a0 = 0x111a6 + 2 * (type & 0xffff);
         a0 += (short) m.read16(a0);
         int count = (short) m.read16(a0);
         a0 += 2;
         if (count < 0) {
             randomBurst(m, o, a0, count);
-            return 0;
+            return null;
         }
-        int last = 0;
+        Particle last = null;
         for (int k = 0; k < count; k++) {
-            int listCount = m.read16(PARTICLES);
-            int p = m.read32(PARTICLES + 2);
+            int listCount = m.particles.count();
+            Particle p = m.particle(m.particles.slot(0)); // too many: the first one is used again
             if ((short) listCount < 0x20) {
-                m.write16(PARTICLES, listCount + 1);
-                p = 0x195d6;
-                do {
-                    p += 0x44;
-                } while ((short) m.read16(p) > 0);
+                m.particles.count(listCount + 1);
+                p = freeParticle(m, Actors.PARTICLES);
             }
-            m.write32(PARTICLES + 2 + 4 * listCount, p);
+            m.particles.slot(listCount, p.address);
             last = p;
-            int x = o.px(), y = o.py();
-            int a = p;
-            m.write16(a, 3);
-            a += 2;
-            int d2 = (short) m.read16(a0);
+            p.state(3);
+            int callback = (short) m.read16(a0);
+            p.callback(callback > 0 ? a0 + callback : 0);
             a0 += 2;
-            m.write32(a, d2 > 0 ? a0 - 2 + d2 : 0);
-            a += 4;
-            x = (x + m.read16(a0)) & 0xffff;
-            y = (y + m.read16(a0 + 2)) & 0xffff;
+            p.x((o.px() + m.read16(a0)) << 16);
+            p.y((o.py() + m.read16(a0 + 2)) << 16);
             a0 += 4;
             int anim = a0 + (short) m.read16(a0);
             a0 += 2;
-            int d4 = m.read16(anim);
-            anim += 2;
-            int d5 = anim;
-            int timer = m.read8(anim);
-            int frame = m.read8(anim + 1) * 4;
-            anim += 2;
-            m.write32(a, anim);
-            m.write16(a + 4, timer);
-            m.write16(a + 6, d4);
-            m.write32(a + 8, d5);
-            m.write16(a + 12, frame);
-            a += 14;
+            p.animationLoops(m.read16(anim));
+            p.animationStart(anim + 2);
+            p.animationTimer(m.read8(anim + 2));
+            p.sprite(m.read8(anim + 3) * 4);
+            p.animation(anim + 4);
             int motion = a0 + (short) m.read16(a0);
             a0 += 2;
-            int ax = 0, ay = 0;
-            int cnt = m.read16(motion);
+            int time = m.read16(motion);
             motion += 2;
-            if ((short) cnt >= 0) {
-                ax = (short) m.read16(motion) << 8;
-                ay = (short) m.read16(motion + 2) << 8;
+            p.ax(0);
+            p.ay(0);
+            if ((short) time >= 0) {
+                p.ax((short) m.read16(motion) << 8);
+                p.ay((short) m.read16(motion + 2) << 8);
                 motion += 4;
             }
-            m.write32(a, motion);
-            m.write32(a + 4, (short) m.read16(a0) << 8);
-            m.write32(a + 8, (short) m.read16(a0 + 2) << 8);
-            a0 += 4;
-            m.write32(a + 12, ax);
-            m.write32(a + 16, ay);
-            int lx = m.read16(a0) << 16;
-            m.write32(a + 20, lx);
-            m.write32(a + 24, -lx);
-            int ly = m.read16(a0 + 2) << 16;
-            m.write32(a + 28, ly);
-            m.write32(a + 32, -ly);
-            a0 += 4;
-            m.write32(a + 36, x << 16);
-            m.write32(a + 40, y << 16);
-            m.write16(a + 44, cnt);
-            m.write16(a + 46, 0);
+            p.motion(motion);
+            p.motionTimer(time);
+            p.vx((short) m.read16(a0) << 8);
+            p.vy((short) m.read16(a0 + 2) << 8);
+            limits(p, m.read16(a0 + 4) << 16, m.read16(a0 + 6) << 16);
+            a0 += 8;
+            p.marks(0);
         }
         return last;
+    }
+
+    /** The first free particle from an address on. */
+    private static Particle freeParticle(GameMemory m, int address) {
+        Particle p = m.particle(address);
+        while ((short) p.state() > 0) {
+            p = m.particle(p.address + Particle.SIZE);
+        }
+        return p;
+    }
+
+    /** The highest speeds, the same in both directions. */
+    private static void limits(Particle p, int vx, int vy) {
+        p.maxVx(vx);
+        p.minVx(-vx);
+        p.maxVy(vy);
+        p.minVy(-vy);
     }
 
     private static int lo(int v, int w) {
@@ -157,7 +152,7 @@ final class ObjectLoop {
             d4 &= d0;
             d7 = (short) (d7 + (d4 & 0xffff));
         }
-        int d2 = m.read16(PARTICLES);
+        int d2 = m.particles.count();
         int over = (short) (d2 + d7 - 0x20);
         if (over > 0) {
             d7 = (short) (d7 - over);
@@ -165,28 +160,22 @@ final class ObjectLoop {
                 return;
             }
         }
-        m.write16(PARTICLES, d2 + d7);
-        int a4 = PARTICLES + 2 + 4 * d2;
-        int a0 = 0x195d6 + 0x44;
+        m.particles.count(d2 + d7);
+        int free = Actors.PARTICLES;
         int a2 = 0;
         int d5 = 0, d6;
         for (int k = 0; k < (d7 & 0xffff); k++) {
-            while ((short) m.read16(a0) > 0) {
-                a0 += 0x44;
-            }
-            m.write32(a4, a0);
-            a4 += 4;
-            int a = a0;
-            m.write16(a, 3);
-            a += 2;
+            Particle p = freeParticle(m, free);
+            free = p.address;
+            m.particles.slot(d2 + k, free);
+            p.state(3);
             a2 = 0;
             int v = (short) m.read16(a6);
             a6 += 2;
             if (v > 0) {
                 a2 = a6 - 2 + v;
             }
-            m.write32(a, a2);
-            a += 4;
+            p.callback(a2);
             int x = m.read16(a6);
             d4 = m.read16(a6 + 2);
             a6 += 4;
@@ -233,13 +222,12 @@ final class ObjectLoop {
                 d5 = m.read8(a1 + (short) r);
                 a1 = 0;
             }
-            m.write32(a, a1);
-            m.write16(a + 4, d4);
-            m.write16(a + 6, d6);
-            m.write32(a + 8, a2);
-            m.write16(a + 12, (d5 * 4) & 0xffff);
-            m.write32(a + 14, 0xfdb6);
-            a += 18;
+            p.animation(a1);
+            p.animationTimer(d4);
+            p.animationLoops(d6);
+            p.animationStart(a2);
+            p.sprite(d5 * 4);
+            p.motion(0xfdb6);
             int cnt = (short) m.read16(a6);
             d4 = m.read16(a6 + 2);
             a6 += 4;
@@ -284,21 +272,16 @@ final class ObjectLoop {
                 }
                 vals[j] = base;
             }
-            for (int j = 0; j < 4; j++) {
-                m.write32(a + 4 * j, vals[j]);
-            }
-            a += 16;
-            int lx = m.read16(a6) << 16;
-            int ly = m.read16(a6 + 2) << 16;
+            p.vx(vals[0]);
+            p.vy(vals[1]);
+            p.ax(vals[2]);
+            p.ay(vals[3]);
+            limits(p, m.read16(a6) << 16, m.read16(a6 + 2) << 16);
             a6 += 4;
-            m.write32(a, lx);
-            m.write32(a + 4, -lx);
-            m.write32(a + 8, ly);
-            m.write32(a + 12, -ly);
-            m.write32(a + 16, x << 16);
-            m.write32(a + 20, y << 16);
-            m.write16(a + 24, cnt);
-            m.write16(a + 26, 0);
+            p.x(x << 16);
+            p.y(y << 16);
+            p.motionTimer(cnt);
+            p.marks(0);
             a6 -= 0x24;
         }
         m.random.first(d1);
@@ -309,59 +292,58 @@ final class ObjectLoop {
 
     /** 0xFDBA: every particle of the list $175D8. */
     static void particles(GameMemory m) {
-        int n = m.read16(PARTICLES);
+        int n = m.particles.count();
         for (int i = 0; i < n; i++) {
-            int base = m.read32(PARTICLES + 2 + 4 * i);
-            int cb = m.read32(base + 2);
+            Particle p = m.particle(m.particles.slot(i));
+            int cb = p.callback();
             if (cb != 0) {
-                m.levelCode.particle(cb, base);
+                m.levelCode.particle(cb, p);
             }
             // animation: +6 pointer, +$A timer, +$C loops, +$E start, +$12 frame*4
-            int anim = m.read32(base + 6);
+            int anim = p.animation();
             if (anim != 0) {
-                int t = (m.read16(base + 0x0a) - 1) & 0xffff;
-                m.write16(base + 0x0a, t);
+                int t = (p.animationTimer() - 1) & 0xffff;
+                p.animationTimer(t);
                 if (t == 0) {
                     int a0 = anim;
                     while (true) {
                         int d5 = m.read8(a0);
                         a0++;
                         if (d5 != 0) {
-                            m.write16(base + 0x0a, d5);
-                            m.write16(base + 0x12, (m.read8(a0) * 4) & 0xffff);
+                            p.animationTimer(d5);
+                            p.sprite((m.read8(a0) * 4) & 0xffff);
                             a0++;
-                            m.write32(base + 6, a0);
+                            p.animation(a0);
                             break;
                         }
                         // end of the table (0xFDC6): loop count +$C
                         a0++;
-                        int loops = (m.read16(base + 0x0c) - 1) & 0xffff;
-                        m.write16(base + 0x0c, loops);
+                        int loops = (p.animationLoops() - 1) & 0xffff;
+                        p.animationLoops(loops);
                         if ((short) loops > 0) {
-                            a0 = m.read32(base + 0x0e);
+                            a0 = p.animationStart();
                         } else if ((short) loops < 0) {
-                            a0 = m.read32(base + 0x0e);
-                            m.write16(base + 0x0c, 0);
+                            a0 = p.animationStart();
+                            p.animationLoops(0);
                         } else {
-                            m.write16(base + 0x0c, m.read16(a0));
+                            p.animationLoops(m.read16(a0));
                             a0 += 2;
-                            m.write32(base + 0x0e, a0);
+                            p.animationStart(a0);
                         }
                     }
                 }
             }
             // motion: +$14 pointer, +$18.. velocity, acceleration, limits, +$38/$3C position
-            int a4 = base + 0x14;
-            int motion = m.read32(a4);
+            int motion = p.motion();
             if (motion == 0) {
                 continue;
             }
-            int vx = m.read32(base + 0x18), vy = m.read32(base + 0x1c);
-            int ax = m.read32(base + 0x20), ay = m.read32(base + 0x24);
-            int maxx = m.read32(base + 0x28), minx = m.read32(base + 0x2c);
-            int maxy = m.read32(base + 0x30), miny = m.read32(base + 0x34);
-            m.write32(base + 0x38, m.read32(base + 0x38) + vx);
-            m.write32(base + 0x3c, m.read32(base + 0x3c) + vy);
+            int vx = p.vx(), vy = p.vy();
+            int ax = p.ax(), ay = p.ay();
+            int maxx = p.maxVx(), minx = p.minVx();
+            int maxy = p.maxVy(), miny = p.minVy();
+            p.x(p.x() + vx);
+            p.y(p.y() + vy);
             vx += ax;
             vy += ay;
             if (vx > maxx) {
@@ -374,18 +356,18 @@ final class ObjectLoop {
             } else if (vy < miny) {
                 vy = miny;
             }
-            m.write32(base + 0x18, vx);
-            m.write32(base + 0x1c, vy);
-            int cnt = (short) m.read16(base + 0x40);
+            p.vx(vx);
+            p.vy(vy);
+            int cnt = (short) p.motionTimer();
             if (cnt < 0) {
                 cnt++;
-                m.write16(base + 0x40, cnt);
+                p.motionTimer(cnt);
                 if (cnt < 0) {
                     continue;
                 }
             } else {
                 cnt--;
-                m.write16(base + 0x40, cnt);
+                p.motionTimer(cnt);
                 if (cnt > 0) {
                     continue;
                 }
@@ -394,30 +376,22 @@ final class ObjectLoop {
             while (true) {
                 int v = m.read16(a0);
                 a0 += 2;
-                m.write16(base + 0x40, v);
+                p.motionTimer(v);
                 if (v != 0) {
                     if ((short) v > 0) {
-                        m.write32(base + 0x20, (short) m.read16(a0) << 8);
-                        m.write32(base + 0x24, (short) m.read16(a0 + 2) << 8);
+                        p.ax((short) m.read16(a0) << 8);
+                        p.ay((short) m.read16(a0 + 2) << 8);
                         a0 += 4;
                     }
-                    m.write32(base + 0x14, a0);
+                    p.motion(a0);
                     break;
                 }
                 int jump = (short) m.read16(a0);
                 a0 += 2;
                 if (jump == 0) {
                     // the particle ends: out of the list, structure freed
-                    int k = (m.read16(PARTICLES) - 1) & 0xffff;
-                    m.write16(PARTICLES, k);
-                    int last = m.read32(PARTICLES + 2 + 4 * k);
-                    for (int j = 0; j <= k; j++) {
-                        if (m.read32(PARTICLES + 2 + 4 * j) == base) {
-                            m.write32(PARTICLES + 2 + 4 * j, last);
-                            break;
-                        }
-                    }
-                    m.write16(base, 0);
+                    m.particles.remove(p);
+                    p.state(0);
                     // like the original, the loop goes on with the next slots (the moved last
                     // particle is still met at its old slot)
                     break;

@@ -1,6 +1,7 @@
 package bubba.game;
 
 import bubba.world.Actor;
+import bubba.world.Particle;
 
 import static bubba.game.Regs.*;
 
@@ -35,8 +36,8 @@ final class Stage5Boss {
         r.action(0x12356, (m, o) -> endOfGame(m));
         r.particle(0x12414, (m, p) -> { // x + random -8..7, no callback
             random(m);
-            m.write16(p + 0x38, m.read16(p + 0x38) + (m.random.first() & 0xf) - 8);
-            m.write32(p + 2, 0);
+            p.px(p.px() + (m.random.first() & 0xf) - 8);
+            p.callback(0);
         });
         r.particle(0x124d2, (m, p) -> nearPart1(m, p, 0x1e));
         r.particle(0x124d6, (m, p) -> nearPart1(m, p, 7));
@@ -331,14 +332,14 @@ final class Stage5Boss {
      * $124D2 / $124D6: the particle at part 1's position + (dx, -18); unless $10AD4 is negative
      * it is then released: +$40 = 0, motion $16DB4, no callback.
      */
-    private static void nearPart1(GameMemory g, int p, int dx) {
+    private static void nearPart1(GameMemory g, Particle p, int dx) {
         Actor part1 = part(g, P1);
-        g.write16(p + 0x38, part1.px() + dx);
-        g.write16(p + 0x3c, part1.py() - 18);
+        p.px(part1.px() + dx);
+        p.py(part1.py() - 18);
         if ((g.script.clockHigh() & 0x80) == 0) {
-            g.write16(p + 0x40, 0);
-            g.write32(p + 0x14, 0x16db4);
-            g.write32(p + 2, 0);
+            p.motionTimer(0);
+            p.motion(0x16db4);
+            p.callback(0);
         }
     }
 

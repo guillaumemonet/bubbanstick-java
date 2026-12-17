@@ -14,7 +14,6 @@ import static bubba.entity.natives.NativeContext.SET;
 final class Stage2Natives {
 
     /** Level variables of set2.bin (absolute addresses). */
-    private static final int OBJECT_LIST = SET + 0x1be;    // long -> word count, then object pointers
 
     private Stage2Natives() {
     }
@@ -359,24 +358,20 @@ final class Stage2Natives {
      */
     static int grabObject(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        int a0 = m.read32(OBJECT_LIST);
-        int n = m.read16(a0);
-        // n = 0 makes the 68k compare a stale a1: treated as "not found" (never happens in game)
-        int a1 = 0;
-        boolean found = false;
-        for (int k = 0; k < n; k++) {
-            a1 = m.read32(a0 + 2 + 4 * k);
-            if (m.read16(a1 + 0x5c) == 0xa6) {
-                found = true;
-                break;
+        // none: the 68k compares a stale address, treated as "not found" (never happens in game)
+        Actor found = null;
+        for (int k = 0, n = m.objects.count(); k < n && found == null; k++) {
+            Actor other = m.objects.get(k);
+            if (other.type() == 0xa6) {
+                found = other;
             }
         }
-        if (!found || m.read16(a1 + 2) != 0x833 || m.read16(a1 + 6) != 0x2a0) {
+        if (found == null || found.px() != 0x833 || found.py() != 0x2a0) {
             return a4;
         }
-        o.varLong(a1);
-        m.write32(a1 + 0x54, 0);
-        m.write32(a1 + 0x10, 0);
+        o.varLong(found.address);
+        found.record(0);
+        found.behaviour(0);
         o.kept(0xff);
         return SET + 0x381a;
     }
@@ -385,7 +380,7 @@ final class Stage2Natives {
 
     /** $5174 (type 146): +$44 = $FF when bit 6 of $1750B is set and (long $17506) is this object. */
     static int heldByHero(NativeContext c, Actor o, int a4) {
-        boolean held = (c.ram.read8(0x1750b) & 0x40) != 0 && c.ram.read32(0x17506) == o.address;
+        boolean held = (c.ram.sensors.kindsLow() & 0x40) != 0 && c.ram.sensors.pushed() == o.address;
         o.varByte(held ? 0xff : 0);
         return a4;
     }
@@ -602,10 +597,9 @@ final class Stage2Natives {
      */
     static int removeType7E(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        int list = m.read32(0x10aac);
-        int n = m.read16(list);
+        int n = m.objects.count();
         for (int i = 0; i < n; i++) {
-            Actor other = m.actor(m.read32(list + 2 + 4 * i));
+            Actor other = m.objects.get(i);
             if (other.type() == 0x7e) {
                 other.sprite(0xffff);
                 other.record(0);
@@ -621,7 +615,7 @@ final class Stage2Natives {
     static int stixAbove(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
         o.varByte(0);
-        if ((m.read8(0x1750b) & 2) == 0) {
+        if ((m.sensors.kindsLow() & 2) == 0) {
             return a4;
         }
         int dx = (short) (o.px() - 8) - (short) m.stix.px();

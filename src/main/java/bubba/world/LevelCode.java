@@ -12,8 +12,8 @@ public interface LevelCode {
      */
     int script(int routine, Actor o, int script);
 
-    /** The callback of a particle (address of its record), once per frame. */
-    void particle(int routine, int particle);
+    /** The callback of a particle, once per frame. */
+    void particle(int routine, Particle particle);
 
     /** The callback of a block animation; {@code entryEnd} = the end of its queue entry. */
     void blockAnimation(int routine, int entryEnd);

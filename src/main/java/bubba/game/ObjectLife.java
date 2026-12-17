@@ -2,6 +2,7 @@ package bubba.game;
 
 import bubba.world.Actor;
 import bubba.world.Actors;
+import bubba.world.ObjectList;
 
 import bubba.cpu.GameMemory;
 
@@ -22,9 +23,6 @@ import bubba.cpu.GameMemory;
  */
 public final class ObjectLife {
 
-    private static final int ACTIVE = 0x17514, BIG = 0x17596, PIECES = 0x175d8, NEW = 0x17844;
-    private static final int KILL = 0x17782, LIST83 = 0x1767a, LISTSTATE = 0x176c0;
-    private static final int P0 = 0x17cd0, P1 = 0x17cd4;
 
     private ObjectLife() {
     }
@@ -36,44 +34,30 @@ public final class ObjectLife {
     // ------------------------------------------------------------------ 0xFEAA
 
     static void activate(GameMemory m) {
-        m.write8(0x1750c, 0);
-        m.write8(0x1750e, (m.level.sectionHigh() & 0x20) | (m.level.sectionLow() & 0x10));
-        boolean byX = m.read16(0x178c6) != 0;
+        m.sensors.zone(0);
+        m.sensors.sectionsHigh((m.level.sectionHigh() & 0x20) | (m.level.sectionLow() & 0x10));
+        boolean byX = m.triggers.byX() != 0;
         int scrollMain = (short) (byX ? m.screen.scrollX() : m.screen.scrollY());   // axis of the sorted list
         int scrollOther = (short) (byX ? m.screen.scrollY() : m.screen.scrollX());
-        int camA = (short) (byX ? m.camera.px() : m.camera.py());     // sorted axis
         int camB = (short) (byX ? m.camera.py() : m.camera.px());     // checked axis
-        int offA = byX ? 2 : 4, offB = byX ? 4 : 2;     // record fields
+        int offB = byX ? 4 : 2;     // record field
         int spanB = byX ? 0x160 : 0x1a0;
         // 1. scrolled along the sorted axis: records that entered the window on that axis
         if (scrollMain != 0) {
-            int a1, d3;
+            int from, to; // the records that entered
             if (scrollMain < 0) {
-                int old = m.read32(P0);
-                movePointersBack(m, offA, camA, byX);
-                a1 = m.read32(P0);
-                d3 = old - a1;
-                if (d3 <= 0) {
-                    d3 = -1;
-                }
+                to = m.triggers.low();
+                Respawn.backward(m, byX);
+                from = m.triggers.low();
             } else {
-                int old = m.read32(P1);
-                movePointersForward(m, offA, camA, byX);
-                a1 = old;
-                d3 = old - m.read32(P1);
-                if (d3 >= 0) {
-                    d3 = -1;
-                } else {
-                    a1 += 4;
-                    d3 = (short) -d3;
-                }
+                from = m.triggers.high() + 1;
+                Respawn.forward(m, byX);
+                to = m.triggers.high() + 1;
             }
-            if (d3 > 0) {
-                int count = (((d3 & 0xffff) >>> 2) - 1) & 0xffff;
+            if (from < to) {
                 int lo = camB - 0x40, hi = lo + spanB;
-                for (int k = 0; k <= count; k++) {
-                    int a2 = m.read32(a1);
-                    a1 += 4;
+                for (int k = from; k < to; k++) {
+                    int a2 = m.triggers.record(k);
                     if (w(m, a2) < 0) {
                         continue;
                     }
@@ -103,15 +87,11 @@ public final class ObjectLife {
                 hi = (short) (camB + edge);
                 lo = (short) (hi - scrollOther);
             }
-            int a1 = m.read32(P0);
-            int d3 = m.read32(P1) - a1;
-            if (d3 < 0) {
+            if (m.triggers.high() < m.triggers.low()) {
                 return;
             }
-            int count = (d3 & 0xffff) >>> 2;
-            for (int k = 0; k <= count; k++) {
-                int a2 = m.read32(a1);
-                a1 += 4;
+            for (int k = m.triggers.low(), last = m.triggers.high(); k <= last; k++) {
+                int a2 = m.triggers.record(k);
                 int v = w(m, a2 + offB);
                 if (v < lo || v >= hi) {
                     continue;
@@ -130,16 +110,9 @@ public final class ObjectLife {
             }
         }
         // 3. trigger zones (records without bit 15)
-        int a1 = m.read32(P0);
-        int d3 = m.read32(P1) - a1;
-        if (d3 < 0) {
-            return;
-        }
-        int count = (d3 & 0xffff) >>> 2;
         int lo = (short) (camB - 0x40), hi = (short) (lo + spanB);
-        for (int k = 0; k <= count; k++) {
-            int a2 = m.read32(a1);
-            a1 += 4;
+        for (int k = m.triggers.low(), last = m.triggers.high(); k <= last; k++) {
+            int a2 = m.triggers.record(k);
             if (w(m, a2) < 0) {
                 continue;
             }
@@ -163,7 +136,7 @@ public final class ObjectLife {
 
     private static boolean condition(GameMemory m, int flags) {
         int cond = flags & 0x3000;
-        return cond == 0 || (cond & m.read16(0x1750e)) != 0;
+        return cond == 0 || (cond & m.sensors.sections()) != 0;
     }
 
     private static void spawnRecord(GameMemory m, int a2, int flags) {
@@ -175,41 +148,6 @@ public final class ObjectLife {
         }
     }
 
-    /** 0x1022E (x) / 0x101F4 (y): camera moved back. */
-    private static void movePointersBack(GameMemory m, int off, int cam, boolean byX) {
-        int d0 = (short) (cam - 0x40);
-        int a1 = m.read32(P0) + 4;
-        do {
-            a1 -= 4;
-        } while (d0 <= w(m, m.read32(a1) + off));
-        m.write32(P0, a1 + 4);
-        d0 = (short) (d0 + (byX ? 0x1a0 : 0x160));
-        a1 = m.read32(P1) + 4;
-        do {
-            a1 -= 4;
-        } while (d0 <= w(m, m.read32(a1) + off));
-        m.write32(P1, a1);
-    }
-
-    /** 0x101BC (x) / 0x10184 (y): camera moved forward. */
-    private static void movePointersForward(GameMemory m, int off, int cam, boolean byX) {
-        int d0 = (short) (cam - 0x40);
-        int a1 = m.read32(P0);
-        int a2;
-        do {
-            a2 = m.read32(a1);
-            a1 += 4;
-        } while (d0 >= w(m, a2 + off));
-        m.write32(P0, a1 - 4);
-        d0 = (short) (d0 + (byX ? 0x1a0 : 0x160));
-        a1 = m.read32(P1);
-        do {
-            a2 = m.read32(a1);
-            a1 += 4;
-        } while (d0 >= w(m, a2 + off));
-        m.write32(P1, a1 - 8);
-    }
-
     // ------------------------------------------------------------------ creation
 
     private static int definition(GameMemory m, int index) {
@@ -219,39 +157,33 @@ public final class ObjectLife {
 
     /** 0x1081C: small object structure, or null (32 objects). */
     private static Actor allocSmall(GameMemory m) {
-        int count = (m.read16(ACTIVE) + m.read16(NEW)) & 0xffff;
+        int count = (m.objects.count() + m.newObjects.count()) & 0xffff;
         if ((short) count >= 0x20) {
             return null;
         }
-        int a4 = ACTIVE + 2 + 4 * count;
-        int n = m.read16(NEW);
-        m.write16(NEW, n + 1);
-        int slot = NEW + 2 + 4 * n;
         Actor o;
         int slotAddress = Actors.SMALL;
         do {
             o = m.actor(slotAddress);
             slotAddress += Actor.SIZE;
         } while ((short) o.state() > 0);
-        m.write32(a4, o.address);
-        m.write32(slot, o.address);
+        m.objects.slot(count, o.address); // counted at the end of the frame
+        m.newObjects.add(o);
         return o;
     }
 
     /** 0x1085C: big object structure, or null (16 objects). */
     private static Actor allocBig(GameMemory m) {
-        int n = m.read16(BIG);
-        if ((short) n >= 0x10) {
+        if ((short) m.bigObjects.count() >= 0x10) {
             return null;
         }
-        m.write16(BIG, n + 1);
         Actor o;
         int slotAddress = Actors.BIG;
         do {
             o = m.actor(slotAddress);
             slotAddress += Actor.SIZE;
         } while ((short) o.state() > 0);
-        m.write32(BIG + 2 + 4 * n, o.address);
+        m.bigObjects.add(o);
         return o;
     }
 
@@ -305,7 +237,7 @@ public final class ObjectLife {
         o.record(a2);
         o.definition(def);
         o.type(index);
-        o.zone(m.read8(0x1750c));
+        o.zone(m.sensors.zone());
         o.mark6c(0);
         int a4 = def + 2;
         o.otherAnimation(a4 + w(m, a4));
@@ -375,9 +307,7 @@ public final class ObjectLife {
             o.byteAt(f, 0);
         }
         if ((o.solidity() & 1) != 0) {
-            int n = m.read16(LIST83);
-            m.write16(LIST83, n + 1);
-            m.write32(LIST83 + 2 + 4 * n, o.address);
+            m.solidObjects.add(o);
         }
         if (o.state() != 2 && (o.flags() & 0xc) != 0) {
             o.hittable(1);
@@ -405,7 +335,7 @@ public final class ObjectLife {
         }
         int total = count;
         int a0 = a2 + 8;
-        int mask = m.read16(0x1750a);
+        int mask = m.sensors.kinds();
         for (int z = count - 1; z >= 0; z--) {
             int a4 = a0;
             int kind = m.read16(a0);
@@ -443,7 +373,7 @@ public final class ObjectLife {
                 if (a5.exists()) {
                     a5.zone(number);
                 } else {
-                    m.write8(0x1750c, number);
+                    m.sensors.zone(number);
                 }
                 return true;
             }
@@ -483,9 +413,9 @@ public final class ObjectLife {
                 }
             }
             if ((bits & 8) != 0) { // big objects
-                int n = m.read16(BIG);
+                int n = m.bigObjects.count();
                 for (int i = 0; i < n; i++) {
-                    Actor o = m.actor(m.read32(BIG + 2 + 4 * i));
+                    Actor o = m.bigObjects.get(i);
                     if (o == a5) {
                         continue;
                     }
@@ -504,9 +434,9 @@ public final class ObjectLife {
                 }
                 // second nibble: 1 = small objects, 2 / 4 = point $17510
                 if ((bits & 1) != 0) {
-                    int n = m.read16(ACTIVE);
+                    int n = m.objects.count();
                     for (int i = 0; i < n; i++) {
-                        Actor o = m.actor(m.read32(ACTIVE + 2 + 4 * i));
+                        Actor o = m.objects.get(i);
                         int ox = (short) (o.px() + o.boxX());
                         int oy = (short) (o.py() + o.boxY());
                         if (inside(ox, oy, (short) (ox + o.boxWidth()), (short) (oy + o.boxHeight()), x0, y0, x1, y1)) {
@@ -519,7 +449,7 @@ public final class ObjectLife {
                     }
                 }
                 if ((bits & 6) != 0) {
-                    int px = w(m, 0x17510), py = w(m, 0x17512);
+                    int px = (short) m.sensors.pointX(), py = (short) m.sensors.pointY();
                     if (px >= x0 && px < x1 && py >= y0 && py < y1) {
                         return true;
                     }
@@ -535,10 +465,10 @@ public final class ObjectLife {
     static void endOfFrame(GameMemory m) {
         int x0 = (short) (m.camera.px() - 0x80), x1 = (short) (x0 + 0x220);
         int y0 = (short) (m.camera.py() - 0x80), y1 = (short) (y0 + 0x1e0);
-        for (int list : new int[]{ACTIVE, BIG}) {
-            int n = m.read16(list);
+        for (ObjectList list : new ObjectList[]{m.objects, m.bigObjects}) {
+            int n = list.count();
             for (int i = 0; i < n; i++) {
-                Actor o = m.actor(m.read32(list + 2 + 4 * i));
+                Actor o = list.get(i);
                 if (o.kept() != 0) {
                     continue;
                 }
@@ -546,30 +476,26 @@ public final class ObjectLife {
                 int x = (short) o.px(), y = (short) o.py();
                 if ((short) (x0 - mg) > x || (short) (x1 + mg) < x || (short) (y0 - mg) > y
                         || !((short) (y1 + mg) > y)) {
-                    destroyLater(m, o);
+                    ObjectLoop.destroyLater(m, o);
                 }
             }
         }
-        int fresh = m.read16(NEW);
-        m.write16(NEW, 0);
-        m.write16(ACTIVE, m.read16(ACTIVE) + fresh);
-        int st = m.read16(LISTSTATE);
-        int dst = LISTSTATE + 2 + 4 * st;
+        int fresh = m.newObjects.count();
+        m.newObjects.count(0);
+        m.objects.count(m.objects.count() + fresh);
         for (int i = 0; i < fresh; i++) {
-            Actor o = m.actor(m.read32(NEW + 2 + 4 * i));
+            Actor o = m.newObjects.get(i);
             if ((byte) o.hittable() > 0) {
-                m.write16(LISTSTATE, m.read16(LISTSTATE) + 1);
-                m.write32(dst, o.address);
-                dst += 4;
+                m.contactObjects.add(o);
             }
         }
-        int k = m.read16(KILL);
+        int k = m.removedObjects.count();
         if (((k + fresh) & 0xffff) == 0) {
             return;
         }
-        m.write16(KILL, 0);
+        m.removedObjects.count(0);
         for (int i = 0; i < k; i++) {
-            Actor o = m.actor(m.read32(KILL + 2 + 4 * i));
+            Actor o = m.removedObjects.get(i);
             if (o.kind() == 2) {
                 freeRecord(m, o, true);
             } else {
@@ -578,43 +504,15 @@ public final class ObjectLife {
             remove(m, o);
         }
         // active list by layer (0xDD86)
-        int n = m.read16(ACTIVE);
-        int src = ACTIVE + 2;
-        for (int b = 0; b < 4; b++) {
-            m.write16(0x17cd8 + 0x82 * b, 0);
-        }
-        for (int i = 0; i < n; i++) {
-            int o;
-            do {
-                o = m.read32(src);
-                src += 4;
-            } while (o == 0);
-            int l = m.actor(o).layer() & 0xff;
-            int bucket = 0x17cd8 + 2 * l;
-            int bc = m.read16(bucket);
-            m.write16(bucket, bc + 4);
-            m.write32(bucket + 2 + bc, o);
-        }
-        int out = ACTIVE + 2;
-        for (int b = 0; b < 4; b++) {
-            int bucket = 0x17cd8 + 0x82 * b;
-            int bytes = m.read16(bucket);
-            for (int j = 0; j < bytes / 4; j++) {
-                m.write32(out, m.read32(bucket + 2 + 4 * j));
-                out += 4;
+        int slot = 0;
+        m.layerSort.clear();
+        for (int i = 0, n = m.objects.count(); i < n; i++) {
+            while (m.objects.slot(slot) == 0) { // removed
+                slot++;
             }
+            m.layerSort.add(m.objects.get(slot++));
         }
-    }
-
-    private static void destroyLater(GameMemory m, Actor o) {
-        int n = (short) m.read16(KILL);
-        for (int i = 0; i < n; i++) {
-            if (m.read32(KILL + 2 + 4 * i) == o.address) {
-                return;
-            }
-        }
-        m.write16(KILL, n + 1);
-        m.write32(KILL + 2 + 4 * (n & 0xffff), o.address);
+        m.layerSort.copyTo(m.objects);
     }
 
     /** 0xDE22 / 0xDE2C + 0xDE40. */
@@ -635,31 +533,22 @@ public final class ObjectLife {
     private static void remove(GameMemory m, Actor o) {
         int kind = o.kind();
         if (kind - 2 < 0 || (byte) (kind - 2) < 0) {
-            m.write16(ACTIVE, m.read16(ACTIVE) - 1);
-            replace(m, ACTIVE + 2, o, 0);
+            m.objects.count(m.objects.count() - 1);
+            m.objects.replace(o, 0);
         } else {
-            int list = kind == 2 ? BIG : kind == 3 ? PIECES : BIG;
-            int n = (m.read16(list) - 1) & 0xffff;
-            m.write16(list, n);
-            replace(m, list + 2, o, m.read32(list + 2 + 4 * n));
+            swapOut(kind == 3 ? m.particles : m.bigObjects, o);
         }
         if ((o.solidity() & 1) != 0) {
-            int n = (m.read16(LIST83) - 1) & 0xffff;
-            m.write16(LIST83, n);
-            replace(m, LIST83 + 2, o, m.read32(LIST83 + 2 + 4 * n));
+            swapOut(m.solidObjects, o);
         }
         if (o.hittable() != 0) {
-            int n = (m.read16(LISTSTATE) - 1) & 0xffff;
-            m.write16(LISTSTATE, n);
-            replace(m, LISTSTATE + 2, o, m.read32(LISTSTATE + 2 + 4 * n));
+            swapOut(m.contactObjects, o);
         }
         o.state(0);
     }
 
-    private static void replace(GameMemory m, int a, Actor o, int v) {
-        while (m.read32(a) != o.address) {
-            a += 4;
-        }
-        m.write32(a, v);
+    /** The last one of the list takes the place of o. */
+    private static void swapOut(ObjectList list, Actor o) {
+        list.replace(o, list.removeLast());
     }
 }

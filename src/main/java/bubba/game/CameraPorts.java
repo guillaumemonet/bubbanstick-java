@@ -18,10 +18,6 @@ final class CameraPorts {
     private CameraPorts() {
     }
 
-    private static int w(GameMemory m, int a) {
-        return (short) m.read16(a);
-    }
-
     /** 0x4A3A. */
     static void camera(GameMemory m) {
         m.screen.jumped(0);

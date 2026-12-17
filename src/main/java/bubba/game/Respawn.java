@@ -3,6 +3,8 @@ package bubba.game;
 import bubba.cpu.GameMemory;
 import bubba.world.Actor;
 import bubba.world.Actors;
+import bubba.world.Particle;
+import bubba.world.Triggers;
 
 /**
  * Bubba back at the check point and the level's objects reloaded, exact ports:
@@ -19,8 +21,6 @@ import bubba.world.Actors;
  */
 final class Respawn {
 
-    private static final int TRIGGERS = 0x178c8;
-    private static final int CURSOR_LOW = 0x17cd0, CURSOR_HIGH = 0x17cd4;
 
     private Respawn() {
     }
@@ -102,13 +102,12 @@ final class Respawn {
         m.write16(rec + 2, 0x8000);
         m.write16(rec + 4, 0x8000);
         m.write16(rec + 6, 0);
-        int list = TRIGGERS;
-        m.write32(list, rec);
-        list += 4;
+        Triggers triggers = m.triggers;
+        int count = 0;
+        triggers.record(count++, rec);
         rec += 8;
         while (true) {
-            m.write32(list, rec);
-            list += 4;
+            triggers.record(count++, rec);
             if (m.read16(rec) == 0) {
                 rec += 2;
                 break;
@@ -126,34 +125,33 @@ final class Respawn {
         for (int i = 0; i < Actors.BIG_COUNT; i++) {
             m.actor(Actors.BIG + i * Actor.SIZE).state(0);
         }
-        for (int i = 0; i < 40; i++) {
-            m.write16(0x1961a + i * 0x44, 0);
+        for (int i = 0; i < Actors.PARTICLE_COUNT; i++) {
+            m.particle(Actors.PARTICLES + i * Particle.SIZE).state(0);
         }
-        m.write8(0x19618, 0xff);
+        m.write8(0x19618, 0xff); // ends of the two pools of objects
         m.write8(0x1ac5a, 0xff);
         rearm(m);
         window(m);
     }
 
-    /** 0x10354: every active object ($17514) and big object ($17596) into the kill list $17782. */
+    /** 0x10354: every small and big object into the list of those to remove. */
     static void killAll(GameMemory m) {
-        m.write16(0x17782, 0);
-        m.write16(0x17844, 0);
-        int active = m.read16(0x17514), big = m.read16(0x17596);
-        m.write16(0x17782, (active + big) & 0xffff);
-        int dst = 0x17784;
-        for (int i = 0; i < active; i++, dst += 4) {
-            m.write32(dst, m.read32(0x17516 + 4 * i));
+        m.removedObjects.count(0);
+        m.newObjects.count(0);
+        int active = m.objects.count(), big = m.bigObjects.count();
+        m.removedObjects.count(active + big);
+        for (int i = 0; i < active; i++) {
+            m.removedObjects.slot(i, m.objects.slot(i));
         }
-        for (int i = 0; i < big; i++, dst += 4) {
-            m.write32(dst, m.read32(0x17598 + 4 * i));
+        for (int i = 0; i < big; i++) {
+            m.removedObjects.slot(active + i, m.bigObjects.slot(i));
         }
         ObjectLife.endOfFrame(m); // 0xDCB6
-        m.write16(0x17514, 0);
-        m.write16(0x17596, 0);
-        m.write16(0x175d8, 0);
-        m.write16(0x1767a, 0);
-        m.write16(0x176c0, 0);
+        m.objects.count(0);
+        m.bigObjects.count(0);
+        m.particles.count(0);
+        m.solidObjects.count(0);
+        m.contactObjects.count(0);
     }
 
     /** 0x103AA: triggers of types $B-$C and above $14 re-armed (bit 15 cleared). */
@@ -161,8 +159,8 @@ final class Respawn {
         if (m.contacts.reload() == 0) {
             return;
         }
-        for (int p = TRIGGERS + 4; ; p += 4) {
-            int rec = m.read32(p);
+        for (int i = 1; ; i++) {
+            int rec = m.triggers.record(i);
             int type = m.read16(rec);
             if (type == 0) {
                 return;
@@ -176,15 +174,11 @@ final class Respawn {
 
     /** 0x10268: the window cursors over the trigger list, then activation (0xFEAA). */
     static void window(GameMemory m) {
-        m.write32(CURSOR_LOW, TRIGGERS + 4);
-        m.write32(CURSOR_HIGH, TRIGGERS + 4);
-        boolean vertical = m.read16(0x178c6) == 0;
-        if (vertical) {
-            forward(m, m.camera.py(), 4, 0x160);
-        } else {
-            forward(m, m.camera.px(), 2, 0x1a0);
-        }
-        m.write32(CURSOR_HIGH, m.read32(CURSOR_LOW) - 4);
+        m.triggers.low(1);
+        m.triggers.high(1);
+        boolean vertical = m.triggers.byX() == 0;
+        forward(m, !vertical);
+        m.triggers.high(m.triggers.low() - 1);
         if (vertical) {
             m.screen.scrollY(1);
         } else {
@@ -198,36 +192,38 @@ final class Respawn {
         }
     }
 
-    /** 0x10184 / 0x101BC: cursors moved forward to camera - $40 and camera + span. */
-    static void forward(GameMemory m, int cam, int field, int span) {
-        short low = (short) (cam - 0x40);
-        m.write32(CURSOR_LOW, skipForward(m, m.read32(CURSOR_LOW), low, field) - 4);
-        m.write32(CURSOR_HIGH, skipForward(m, m.read32(CURSOR_HIGH), (short) (low + span), field) - 8);
+    /** 0x101BC (by x) / 0x10184 (by y): the window moved forward, from camera - $40 on. */
+    static void forward(GameMemory m, boolean byX) {
+        short low = (short) ((byX ? m.camera.px() : m.camera.py()) - 0x40);
+        m.triggers.low(firstAfter(m, m.triggers.low(), low, byX));
+        m.triggers.high(firstAfter(m, m.triggers.high(), (short) (low + (byX ? 0x1a0 : 0x160)), byX) - 1);
     }
 
-    /** The cursor after the first record whose coordinate is above {@code limit}. */
-    private static int skipForward(GameMemory m, int p, short limit, int field) {
-        int rec;
-        do {
-            rec = m.read32(p);
-            p += 4;
-        } while (limit >= (short) m.read16(rec + field));
-        return p;
+    /** The first record from {@code i} on whose coordinate is above {@code limit}. */
+    private static int firstAfter(GameMemory m, int i, short limit, boolean byX) {
+        while (limit >= coordinate(m, i, byX)) {
+            i++;
+        }
+        return i;
     }
 
-    /** 0x101F4 / 0x1022E: the same, backwards. */
-    static void backward(GameMemory m, int cam, int field, int span) {
-        short low = (short) (cam - 0x40);
-        m.write32(CURSOR_LOW, skipBackward(m, m.read32(CURSOR_LOW), low, field) + 4);
-        m.write32(CURSOR_HIGH, skipBackward(m, m.read32(CURSOR_HIGH), (short) (low + span), field));
+    /** 0x1022E / 0x101F4: the same, backwards. */
+    static void backward(GameMemory m, boolean byX) {
+        short low = (short) ((byX ? m.camera.px() : m.camera.py()) - 0x40);
+        m.triggers.low(lastBefore(m, m.triggers.low(), low, byX) + 1);
+        m.triggers.high(lastBefore(m, m.triggers.high(), (short) (low + (byX ? 0x1a0 : 0x160)), byX));
     }
 
-    /** The cursor on the last record (going back) whose coordinate is below {@code limit}. */
-    private static int skipBackward(GameMemory m, int p, short limit, int field) {
-        p += 4;
-        do {
-            p -= 4;
-        } while (limit <= (short) m.read16(m.read32(p) + field));
-        return p;
+    /** The last record up to {@code i} whose coordinate is below {@code limit}. */
+    private static int lastBefore(GameMemory m, int i, short limit, boolean byX) {
+        while (limit <= coordinate(m, i, byX)) {
+            i--;
+        }
+        return i;
+    }
+
+    /** x or y of a record, signed. */
+    private static int coordinate(GameMemory m, int i, boolean byX) {
+        return (short) m.read16(m.triggers.record(i) + (byX ? 2 : 4));
     }
 }

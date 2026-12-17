@@ -1,6 +1,8 @@
 package bubba.game;
 
 import bubba.world.Actor;
+import bubba.world.ObjectList;
+import bubba.world.Particle;
 
 import static bubba.game.Regs.*;
 
@@ -79,7 +81,7 @@ final class SetCode {
                     stage4Current(m, entryEnd);
                 });
                 r.particle(0x1323a, (m, p) -> {
-                    m.write32(p + 2, 0);
+                    p.callback(0);
                     playSoundAt(m, p, 0x51, 0, -0x20);
                 });
                 r.particle(0x1323e, (m, p) -> playSoundAt(m, p, 0x51, 0, -0x20));
@@ -442,14 +444,14 @@ final class SetCode {
     }
 
     /** Stage 1, $12F86: a particle of the effect $8E at the end of its motion: other animation, stopped. */
-    private static void particleEnd(GameMemory m, int particle) {
-        if (m.read16(particle + 0x40) == 1) {
-            m.write16(particle + 0x0c, m.read16(0x12fb4));
-            m.write32(particle + 6, 0x12fb6);
-            m.write16(particle + 0x0a, 1);
-            m.write16(particle + 0x40, 0xfff8);
-            m.write32(particle + 0x14, 0x13e58);
-            m.write32(particle + 2, 0);
+    private static void particleEnd(GameMemory m, Particle particle) {
+        if (particle.motionTimer() == 1) {
+            particle.animationLoops(m.read16(0x12fb4));
+            particle.animation(0x12fb6);
+            particle.animationTimer(1);
+            particle.motionTimer(0xfff8);
+            particle.motion(0x13e58);
+            particle.callback(0);
         }
     }
 
@@ -565,10 +567,9 @@ final class SetCode {
      */
     static void stage3NearB7(GameMemory m, Actor obj) {
         obj.varByte(0);
-        int list = m.read32(0x10aac);
-        int n = m.read16(list);
+        int n = m.objects.count();
         for (int i = 0; i < n; i++) {
-            Actor other = m.actor(m.read32(list + 2 + 4 * i));
+            Actor other = m.objects.get(i);
             if (other.type() != 0xb7) {
                 continue;
             }
@@ -629,11 +630,9 @@ final class SetCode {
 
     /** $15816: +$63 cleared on every object of the lists $10AA8 and $10AAC. */
     static void stage3ClearHits(GameMemory m) {
-        for (int head : new int[]{0x10aa8, 0x10aac}) {
-            int list = m.read32(head);
-            int n = m.read16(list);
-            for (int i = 0; i < n; i++) {
-                m.actor(m.read32(list + 2 + 4 * i)).kept(0);
+        for (ObjectList list : new ObjectList[]{m.bigObjects, m.objects}) {
+            for (int i = 0, n = list.count(); i < n; i++) {
+                list.get(i).kept(0);
             }
         }
     }
@@ -687,34 +686,35 @@ final class SetCode {
      * once (+$42), sound $51. Within 4 lines: a splash (frames $1328A, +$40 = -4, speeds
      * cleared, sound $43); otherwise +$40 = 0. Then the motion $146E2, no callback.
      */
-    static void stage4Surface(GameMemory m, int particle) {
-        int depth = (short) (m.level.surfacePy() - m.read16(particle + 0x3c) + 8);
+    static void stage4Surface(GameMemory m, Particle particle) {
+        int depth = (short) (m.level.surfacePy() - particle.py() + 8);
         if (depth < 0) {
-            if (m.read8(particle + 0x42) == 0) {
-                m.write8(particle + 0x42, 0xff);
+            if (particle.mark() == 0) {
+                particle.mark(0xff);
                 playSoundAt(m, particle, 0x51, 0x64, 0);
             }
             return;
         }
         if ((short) (depth - 4) > 0) {
-            m.write16(particle + 0x40, 0);
+            particle.motionTimer(0);
         } else {
-            m.write16(particle + 0xc, m.read16(0x1328a));
-            m.write32(particle + 6, 0x1328c);
-            m.write16(particle + 0xa, 1);
-            m.write16(particle + 0x40, 0xfffc);
-            for (int f = 0x18; f <= 0x24; f += 4) {
-                m.write32(particle + f, 0);
-            }
+            particle.animationLoops(m.read16(0x1328a));
+            particle.animation(0x1328c);
+            particle.animationTimer(1);
+            particle.motionTimer(0xfffc);
+            particle.vx(0);
+            particle.vy(0);
+            particle.ax(0);
+            particle.ay(0);
             playSoundAt(m, particle, 0x43, 0, 0);
         }
-        m.write32(particle + 0x14, 0x146e2);
-        m.write32(particle + 2, 0);
+        particle.motion(0x146e2);
+        particle.callback(0);
     }
 
     /** $14F7E / $14F80: a sound at the particle's position (+$38 / +$3C). */
-    private static void playSoundAt(GameMemory m, int particle, int sound, int period, int volume) {
-        Sound.at(m, sound, period, volume, true, m.read16(particle + 0x38), m.read16(particle + 0x3c));
+    private static void playSoundAt(GameMemory m, Particle particle, int sound, int period, int volume) {
+        Sound.at(m, sound, period, volume, true, particle.px(), particle.py());
     }
 
     /** $1258C: the current's sound ($44 up / $47 down, by $10A5C), at most every 3 calls. */

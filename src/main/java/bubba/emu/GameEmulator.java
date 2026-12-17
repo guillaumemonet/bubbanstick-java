@@ -303,7 +303,7 @@ public final class GameEmulator {
     /** The logic part of the level start 0x65BA..0x66E2 (the rest prepares the display). */
     private void levelVariables(byte[] info) {
         java.util.function.IntUnaryOperator u16 = o -> ((info[o] & 0xff) << 8) | (info[o + 1] & 0xff);
-        ram.write16(0x178c6, u16.applyAsInt(0x10));
+        ram.triggers.byX(u16.applyAsInt(0x10));
         int w = u16.applyAsInt(0), h = u16.applyAsInt(2);
         ram.cameraLimits.minX(0);             // camera limits (0x6614..0x665E)
         ram.cameraLimits.maxX(((w - 0x12) << 4) << 16);

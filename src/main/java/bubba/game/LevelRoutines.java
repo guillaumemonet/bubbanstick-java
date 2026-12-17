@@ -6,6 +6,7 @@ import bubba.entity.natives.NativeRoutine;
 import bubba.entity.natives.Natives;
 import bubba.level.LevelData;
 import bubba.world.Actor;
+import bubba.world.Particle;
 import bubba.world.LevelCode;
 
 import java.util.HashMap;
@@ -24,10 +25,10 @@ public final class LevelRoutines implements LevelCode {
         void run(GameMemory m, Actor o);
     }
 
-    /** The callback of a particle (address of its record), once per frame. */
+    /** The callback of a particle, once per frame. */
     @FunctionalInterface
-    interface Particle {
-        void run(GameMemory m, int particle);
+    interface ParticleCode {
+        void run(GameMemory m, Particle particle);
     }
 
     /** The callback of a block animation; {@code entryEnd} = the end of its queue entry. */
@@ -45,7 +46,7 @@ public final class LevelRoutines implements LevelCode {
     final GameMemory memory;
     final NativeContext context;
     final Map<Integer, NativeRoutine> scripts = new HashMap<>();
-    final Map<Integer, Particle> particles = new HashMap<>();
+    final Map<Integer, ParticleCode> particles = new HashMap<>();
     final Map<Integer, Block> blocks = new HashMap<>();
     final Map<Integer, Start> starts = new HashMap<>();
 
@@ -93,7 +94,7 @@ public final class LevelRoutines implements LevelCode {
         });
     }
 
-    void particle(int addr, Particle routine) {
+    void particle(int addr, ParticleCode routine) {
         particles.put(addr, routine);
     }
 
@@ -122,7 +123,7 @@ public final class LevelRoutines implements LevelCode {
     }
 
     @Override
-    public void particle(int routine, int particle) {
+    public void particle(int routine, Particle particle) {
         find(particles, "particle", routine).run(memory, particle);
     }
 

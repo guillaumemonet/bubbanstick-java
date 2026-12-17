@@ -262,8 +262,8 @@ public final class LevelScene implements Scene {
         // BOBs: same x origin, but y from the camera (L_0829C = fine - camera y): the map alone
         // is shown from camera y - 6
         int by = emu.bobY();
-        drawObjects(g, m, 0x17596, cx, by);
-        drawObjects(g, m, 0x17514, cx, by);
+        drawObjects(g, m.bigObjects, cx, by);
+        drawObjects(g, m.objects, cx, by);
         drawParticles(g, m, cx, by);
         drawStix(g, m, cx, by);
         // foreground (second playfield): in front of the map; layer A also in front of Bubba
@@ -281,10 +281,10 @@ public final class LevelScene implements Scene {
     }
 
     /** BOBs of an object list (code 0x8482): sprite = +$0A + base +$A0, position +$02/+$06. */
-    private void drawObjects(Graphics2D g, GameMemory m, int list, int cx, int cy) {
-        int n = m.read16(list);
+    private void drawObjects(Graphics2D g, bubba.world.ObjectList list, int cx, int cy) {
+        int n = list.count();
         for (int i = 0; i < n && i < 64; i++) {
-            Actor o = m.actor(m.read32(list + 2 + 4 * i));
+            Actor o = list.get(i);
             if (!o.exists()) {
                 continue;
             }
@@ -298,12 +298,12 @@ public final class LevelScene implements Scene {
 
     /** Particles / effects (list $175D8, code 0x84DE): sprite +$12 (0 = none), position +$38/+$3C. */
     private void drawParticles(Graphics2D g, GameMemory m, int cx, int cy) {
-        int n = m.read16(0x175d8);
+        int n = m.particles.count();
         for (int i = 0; i < n && i < 64; i++) {
-            int p = m.read32(0x175da + 4 * i);
-            int s = m.read16(p + 0x12);
+            bubba.world.Particle p = m.particle(m.particles.slot(i));
+            int s = p.sprite();
             if (s != 0) {
-                sprites.drawWord(g, s >> 1, (short) m.read16(p + 0x38) - cx, (short) m.read16(p + 0x3c) - cy);
+                sprites.drawWord(g, s >> 1, (short) p.px() - cx, (short) p.py() - cy);
             }
         }
     }
@@ -319,9 +319,9 @@ public final class LevelScene implements Scene {
 
     private void drawDebug(Graphics2D g, GameMemory m, int cx, int cy) {
         g.setFont(g.getFont().deriveFont(8f));
-        int n = m.read16(0x17514);
+        int n = m.objects.count();
         for (int i = 0; i < n; i++) {
-            Actor o = m.actor(m.read32(0x17516 + 4 * i));
+            Actor o = m.objects.get(i);
             int x = (short) o.px() - cx, y = (short) o.py() - cy;
             g.setColor(Color.YELLOW);
             g.drawRect(x + (short) o.boxX(), y + (short) o.boxY(),

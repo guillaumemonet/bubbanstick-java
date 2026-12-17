@@ -4,47 +4,109 @@ import bubba.cpu.GameMemory;
 
 /**
  * The actors of a level: Bubba, Stix, the 32 small objects (pool $17ED8) and the 16 big ones
- * (pool $1A0BA), each with its own state; and the camera. The lists and the script variables of the level data
- * refer to them by address: {@link #at}.
+ * (pool $1A0BA), each with its own state; the camera; and the variables of the game, grouped by
+ * subject. The lists and the script variables of the level data refer to them by address: {@link #at}.
  */
 public final class Actors {
 
     /** The small objects (kind 1) and the big ones (kind 2). */
     public static final int SMALL = 0x17ed8, SMALL_COUNT = 32, BIG = 0x1a0ba, BIG_COUNT = 16;
 
-    private static final int FIRST = Camera.ADDRESS, END = BIG + BIG_COUNT * Actor.SIZE;
+    private static final int FIRST = Fade.ADDRESS, END = BIG + BIG_COUNT * Actor.SIZE;
 
     private final GameMemory memory;
     public final Bubba bubba;
     public final Stix stix;
     public final Camera camera;
     public final CameraLimits cameraLimits;
+    public final Fade fade;
+    public final Keyboard keyboard;
+    public final Screen screen;
+    public final HeroState heroState;
+    public final HeroWork heroWork;
+    public final StixBox stixBox;
+    public final Motion motion;
+    public final MapTables map;
+    public final Random random;
+    public final Player player;
+    public final HeroPicture heroPicture;
+    public final LevelEnd levelEnd;
+    public final CheckPoint checkPoint;
+    public final LevelState level;
+    public final Status status;
+    public final ScriptVariables script;
+    public final LevelClock clock;
+    public final Contacts contacts;
+    /** Index of the stage, 0-4. */
+    public final Variable stage;
+    /** The object Stix is stuck in. */
+    public final Variable stixCarrier;
+    /** Last direction drawn when Bubba is held. */
+    public final Variable joyDirection;
+    /** Last sound drawn when Bubba is hurt. */
+    public final Variable hurtDirection;
+    /** Last sound drawn for a bonus. */
+    public final Variable bonusDirection;
+    /** A big object has just jumped. */
+    public final Variable bigJumped;
+    /** How Bubba is hurt in this frame (0 = not). */
+    public final Variable hurtKind;
+    /** Speed of the sliding blocks, 16.16. */
+    public final Variable slideSpeed;
     /** Every record with a state. */
-    private final Record[] all = new Record[4 + SMALL_COUNT + BIG_COUNT];
+    private final java.util.List<Record> all = new java.util.ArrayList<>();
     /** The record that holds the address FIRST + i. */
     private final Record[] owners = new Record[END - FIRST];
 
     public Actors(GameMemory memory) {
         this.memory = memory;
-        bubba = new Bubba(memory);
-        stix = new Stix(memory);
-        camera = new Camera(memory);
-        cameraLimits = new CameraLimits(memory);
-        int n = 0;
-        all[n++] = bubba;
-        all[n++] = stix;
-        all[n++] = camera;
-        all[n++] = cameraLimits;
+        bubba = add(new Bubba(memory));
+        stix = add(new Stix(memory));
+        camera = add(new Camera(memory));
+        cameraLimits = add(new CameraLimits(memory));
+        fade = add(new Fade(memory));
+        keyboard = add(new Keyboard(memory));
+        screen = add(new Screen(memory));
+        heroState = add(new HeroState(memory));
+        heroWork = add(new HeroWork(memory));
+        stixBox = add(new StixBox(memory));
+        motion = add(new Motion(memory));
+        map = add(new MapTables(memory));
+        random = add(new Random(memory));
+        player = add(new Player(memory));
+        heroPicture = add(new HeroPicture(memory));
+        levelEnd = add(new LevelEnd(memory));
+        checkPoint = add(new CheckPoint(memory));
+        level = add(new LevelState(memory));
+        status = add(new Status(memory));
+        script = add(new ScriptVariables(memory));
+        clock = add(new LevelClock(memory));
+        contacts = add(new Contacts(memory));
+        stage = add(new Variable(memory, 0x7ef8, 2));
+        stixCarrier = add(new Variable(memory, 0xbf14, 4));
+        joyDirection = add(new Variable(memory, 0xbd26, 2));
+        hurtDirection = add(new Variable(memory, 0xd9c4, 2));
+        bonusDirection = add(new Variable(memory, 0xf6e0, 2));
+        bigJumped = add(new Variable(memory, 0xdc8e, 1));
+        hurtKind = add(new Variable(memory, 0xf774, 2));
+        slideSpeed = add(new Variable(memory, 0x1089c, 4));
         for (int i = 0; i < SMALL_COUNT; i++) {
-            all[n++] = new Actor(memory, SMALL + i * Actor.SIZE, Actor.SIZE);
+            add(new Actor(memory, SMALL + i * Actor.SIZE, Actor.SIZE));
         }
         for (int i = 0; i < BIG_COUNT; i++) {
-            all[n++] = new Actor(memory, BIG + i * Actor.SIZE, Actor.SIZE);
+            add(new Actor(memory, BIG + i * Actor.SIZE, Actor.SIZE));
         }
-        for (Record r : all) {
-            int from = r.address - FIRST;
-            java.util.Arrays.fill(owners, from, from + r.size(), r);
+    }
+
+    private <R extends Record> R add(R record) {
+        all.add(record);
+        for (int i = record.address - FIRST, end = i + record.size(); i < end; i++) {
+            if (owners[i] != null) {
+                throw new IllegalStateException(String.format("$%05X belongs to two records", FIRST + i));
+            }
+            owners[i] = record;
         }
+        return record;
     }
 
     /** The record that holds the address, or null. */

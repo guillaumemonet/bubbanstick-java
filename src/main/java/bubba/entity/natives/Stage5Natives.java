@@ -36,9 +36,9 @@ final class Stage5Natives {
      */
     static int blockGraphics(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        int table = m.read32(0x10890);                 // movea.l L_10890,a1
+        int table = m.map.blocks();                 // movea.l L_10890,a1
         int words = SET + 0x55e;                       // lea $10E4C(pc),a2
-        int gfx = m.read32(0x1088c) + 0xcb00;          // movea.l L_1088C,a3 / adda.l #$CB00,a3
+        int gfx = m.map.graphics() + 0xcb00;          // movea.l L_1088C,a3 / adda.l #$CB00,a3
         for (int k = 0; k < 5; k++) {                  // moveq #4,d3 ... dbra d3
             int entry = table + m.read16(words + 2 * k) + 2; // lea 2(a1,d0.l),a4 (d0 zero-extended)
             for (int i = 0; i < 16; i++) {             // moveq #$F,d1 / move.l a3,(a4)+ / dbra d1
@@ -109,7 +109,7 @@ final class Stage5Natives {
      * above the limit, jump to script $3ADA.
      */
     static int scrollLimit(NativeContext c, Actor o, int a4) {
-        int v = c.ram.read32(0x11142);
+        int v = c.ram.contacts.cameraX();
         if (v > 0x1d80000) {                 // cmpi.l / bgt
             a4 = SET + 0x3ada;               // lea $143C8(pc),a4
         } else {
@@ -127,8 +127,8 @@ final class Stage5Natives {
     static int setupScene(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
         m.cameraLimits.minX(0x1600000);
-        m.write8(0x10a66, 0xff);
-        int p = m.read32(0x1113a);
+        m.level.checked(0xff);
+        int p = m.contacts.protection();
         m.write16(p + 0x12, 0x591);
         m.write16(p + 0x16, 0x240);
         m.write16(p + 0x22, 0x428);
@@ -160,7 +160,7 @@ final class Stage5Natives {
      * address. The key is set up by LevelMemory, so normally a4 is unchanged.
      */
     static int protectionCheck(NativeContext c, Actor o, int a4) {
-        int base = c.ram.read32(0x1113a);
+        int base = c.ram.contacts.protection();
         return c.ram.read32(base + 0x4098) != 0x38891291 ? a4 - 1 : a4;
     }
 }

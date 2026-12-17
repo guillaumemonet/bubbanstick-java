@@ -25,8 +25,6 @@ public final class GameEmulator {
 
     public static final int HERO = 0x10910;
     public static final int STIX = 0x10988;
-    public static final int CAM_X = 0x108ca, CAM_Y = 0x108ce;
-    public static final int LIVES = 0x108bc, ENERGY = 0x108be, SCORE = 0x10ab0;
 
     private static final int MAIN_LOOP = 0x3af0;
     private static final int LEVEL_EXIT = 0x3cf0;
@@ -65,10 +63,10 @@ public final class GameEmulator {
                 sounds.request(n, period, volume, withVolume, x, y);
             }
         };
-        ram.write32(0x7ee0, 0);              // keyboard buffer empty (code 0x3AE4)
+        ram.keyboard.indexes(0);              // keyboard buffer empty (code 0x3AE4)
         if (level.name().startsWith("stage")) { // $7EF8: stage index 0-4 (set by 0x39B0 / 0x3D2C);
             // read by Stix (0xC4E8: the stage 3 balloon keeps it planted) and others
-            ram.write16(0x7ef8, Integer.parseInt(level.name().substring(5)) - 1);
+            ram.stage.set(Integer.parseInt(level.name().substring(5)) - 1);
         }
         ram.write16(0x3b2c, 0x4e71);         // VBL waits of the main loop -> nop
         ram.write16(0x3cd0, 0x4e71);
@@ -85,8 +83,8 @@ public final class GameEmulator {
             ram.write8(0x573a + i, Integer.reverse(i) >>> 24);
         }
         // buffers allocated at boot (code 0x6060..0x6186), placed in spare memory
-        ram.write32(0x8282, 0xd0002);        // two screens
-        ram.write32(0x8286, 0xe0002);
+        ram.screen.screen1(0xd0002);        // two screens
+        ram.screen.screen2(0xe0002);
         ram.write32(0x1bada, 0xb0000);
         ram.write32(0x1bac2, 0xb0000);
         ram.write32(0x82a6, 0xc2000);
@@ -99,8 +97,8 @@ public final class GameEmulator {
             ram.write8(TRIGGERS + i, trg[i]);
         }
         levelVariables(info);
-        ram.write16(LIVES, lives);
-        ram.write16(ENERGY, energy);
+        ram.player.lives(lives);
+        ram.player.energy(energy);
         if (VERIFY_PORTS) { // the same two routines, compared with the original
             cpu().callNested(0x6c18, MAX_STEPS, false);
             cpu().callNested(0x8638, MAX_STEPS, false);
@@ -111,7 +109,7 @@ public final class GameEmulator {
         levelColours(info);
         if (score != null) {
             for (int i = 0; i < 3; i++) {
-                ram.write8(SCORE + i, score[i]);
+                ram.status.pointsDigits(i, score[i]);
             }
         }
     }
@@ -184,7 +182,7 @@ public final class GameEmulator {
         ram.write16(0x9a0c, 2);
         ram.write32(0x9a0e, 0);
         ram.write16(0x9a12, 0xffff);
-        ram.write32(0x42a2, 0x9966);
+        ram.fade.list(0x9966);
         bubba.game.Fades.snapshotAndClear(ram);
         // fade in (0x79EE); target d0 and table a2 are the registers 0x8638 left (unused by 0x41CA)
         bubba.game.Fades.request(ram, 0x41ca, 0x9966, 0xffff, ram.read32(0x82a6) + 0x1584 + 48);
@@ -256,7 +254,7 @@ public final class GameEmulator {
         if (!bubba.game.Water.present(ram)) {
             return -1;
         }
-        return Math.max(0, (short) ram.read16(0x10a5e) - viewY() + 15);
+        return Math.max(0, (short) ram.level.surfacePy() - viewY() + 15);
     }
 
     /** COLOR00-15 under the water (0xRRGGBB). */
@@ -310,19 +308,19 @@ public final class GameEmulator {
         ram.cameraLimits.minX(0);             // camera limits (0x6614..0x665E)
         ram.cameraLimits.maxX(((w - 0x12) << 4) << 16);
         ram.camera.bubbaMaxX((((w - 0x12) << 4) << 16) + 0x1100000);
-        ram.write16(0x10a46, h);
+        ram.level.rows(h);
         ram.cameraLimits.minY(0);
         ram.cameraLimits.maxY(((h - 0x0e) << 4) << 16);
         ram.camera.bubbaMaxY((((h - 0x0e) << 4) << 16) + 0x900000);
-        ram.write32(0x108ee, u16.applyAsInt(6) << 16); // start / restart point (0x66A2)
-        ram.write32(0x108f2, u16.applyAsInt(8) << 16);
-        ram.write8(0x108f6, 0);
-        ram.write16(0x108f8, ram.read16(0x10a50));
+        ram.checkPoint.x(u16.applyAsInt(6) << 16); // start / restart point (0x66A2)
+        ram.checkPoint.y(u16.applyAsInt(8) << 16);
+        ram.checkPoint.used(0);
+        ram.checkPoint.waterLevel(ram.level.waterPy());
         ram.bubba.lastFacing(0);
         ram.bubba.facingLeft(0);
         ram.bubba.wallFacing(0);
-        ram.write16(0x10b14, u16.applyAsInt(0x0e));
-        ram.write16(0x10a42, 0);
+        ram.clock.section(u16.applyAsInt(0x0e));
+        ram.level.section(0);
     }
 
     /**
@@ -334,14 +332,14 @@ public final class GameEmulator {
             return false;
         }
         GameMemory.frame++;
-        ram.write8(0x8269, joy);
+        ram.screen.joystick(joy);
         if (INVINCIBLE) { // cheat: the invulnerability timer kept running, energy and lives full
             if ((short) ram.bubba.timer() < 2) {
                 ram.bubba.timer(2);
             }
-            ram.write16(ENERGY, 6);
-            if ((short) ram.read16(LIVES) < 3) {
-                ram.write16(LIVES, 3);
+            ram.player.energy(6);
+            if ((short) ram.player.lives() < 3) {
+                ram.player.lives(3);
             }
         }
         boolean go;
@@ -370,15 +368,15 @@ public final class GameEmulator {
      * same byte as the last one ($826E); the release follows.
      */
     public void key(int stored) {
-        if (ram.read8(0x826e) != stored) {
-            int w = ram.read16(0x7ee0);
-            ram.write8(0x7ee4 + w, stored);
+        if (ram.screen.lastKey() != stored) {
+            int w = ram.keyboard.writeIndex();
+            ram.keyboard.key(w, stored);
             w = (w + 1) & 7;
-            if (w != ram.read16(0x7ee2)) {
-                ram.write16(0x7ee0, w);
+            if (w != ram.keyboard.readIndex()) {
+                ram.keyboard.writeIndex(w);
             }
         }
-        ram.write8(0x826e, stored & 0x7f); // key up: bit 7 clear, not stored
+        ram.screen.lastKey(stored & 0x7f); // key up: bit 7 clear, not stored
     }
 
     /** True while the game waits in its pause loop. */
@@ -425,7 +423,7 @@ public final class GameEmulator {
                 if (orig[a] != mine[a]) {
                     int[] d = FRAME_DIFFERENCES.computeIfAbsent(a, k -> new int[4]);
                     d[0]++;
-                    d[1] = ram.read16(0x7ef8) + 1;
+                    d[1] = ram.stage.get() + 1;
                     d[2] = orig[a] & 0xff;
                     d[3] = mine[a] & 0xff;
                 }
@@ -467,7 +465,7 @@ public final class GameEmulator {
 
     /** The end-of-level flag (item, code 0xF7C8) or the exit of the main loop. */
     public boolean levelDone() {
-        return ram.read8(0x108e7) != 0;
+        return ram.levelEnd.done() != 0;
     }
 
 
@@ -478,13 +476,13 @@ public final class GameEmulator {
      * cycle them), redirected by the block animations ({@link GameMemory#blockGfx}).
      */
     public int blockAt(int bx, int by) {
-        int w = ram.read16(0x10a4a), h = ram.read16(0x10a4c);
+        int w = ram.level.width(), h = ram.level.height();
         if (bx < 0 || by < 0 || bx >= w || by >= h) {
             return 0;
         }
-        int off = ram.read16(ram.read32(0x10888) + 2 * (by * w + bx));
+        int off = ram.read16(ram.map.cells() + 2 * (by * w + bx));
         // graphics pointer number $10A64 / 4 of the block entry (0x51D4), then the blits (0xC6B4)
-        int ptr = ram.read32(ram.read32(0x10890) + off + 2 + (ram.read16(0x10a64) & 0xfffc));
+        int ptr = ram.read32(ram.map.blocks() + off + 2 + (ram.level.blockPhase() & 0xfffc));
         int slot = (ptr - bubba.level.LevelMemory.BLOCK_GFX) >> 7;
         return slot >= 0 && slot < ram.blockGfx.length ? ram.blockGfx[slot] : 0;
     }
@@ -513,15 +511,16 @@ public final class GameEmulator {
     }
 
     public int lives() {
-        return (short) ram.read16(LIVES);
+        return (short) ram.player.lives();
     }
 
     public int energy() {
-        return (short) ram.read16(ENERGY);
+        return (short) ram.player.energy();
     }
 
     /** 6 BCD digits. */
     public byte[] score() {
-        return new byte[]{(byte) ram.read8(SCORE), (byte) ram.read8(SCORE + 1), (byte) ram.read8(SCORE + 2)};
+        return new byte[]{(byte) ram.status.pointsDigits(0), (byte) ram.status.pointsDigits(1),
+            (byte) ram.status.pointsDigits(2)};
     }
 }

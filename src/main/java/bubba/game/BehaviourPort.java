@@ -87,7 +87,7 @@ final class BehaviourPort {
                 a4 += (short) m.read16(a4);
                 o.step(0);
                 o.loop(0);
-                m.write8(0xdc8e, 0xff);
+                m.bigJumped.set(0xff);
                 return endFrame(m, o, a4);
             }
             case 0xf028 -> { // big objects: move n, dx, dy (words)
@@ -281,9 +281,9 @@ final class BehaviourPort {
                 return endFrame(m, o, 0);
             }
             case 0xe9e4 -> { // water level / current ($10A54, $10A58)
-                m.write16(0x10a54, m.read16(a4));
+                m.level.waterGoalPy(m.read16(a4));
                 int v = (m.read8(a4 + 2) << 16) | (m.read8(a4 + 3) << 8);
-                m.write32(0x10a58, v);
+                m.level.waterSpeed(v);
                 return a4 + 4;
             }
             case 0xe9fe -> { // move n, dx, dy in 8.8 bytes

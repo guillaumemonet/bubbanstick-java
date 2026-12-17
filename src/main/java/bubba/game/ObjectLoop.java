@@ -145,7 +145,7 @@ final class ObjectLoop {
 
     /** 0xFC2E: |count| particles (+ a random number), the same definition with random parts. */
     private static void randomBurst(GameMemory m, Actor o, int a6, int count) {
-        int d0 = m.read32(0x10894), d1 = m.read32(0x10898);
+        int d0 = m.random.first(), d1 = m.random.second();
         int d7 = -count;
         int d4 = m.read16(a6);
         a6 += 2;
@@ -301,8 +301,8 @@ final class ObjectLoop {
             m.write16(a + 26, 0);
             a6 -= 0x24;
         }
-        m.write32(0x10894, d1);
-        m.write32(0x10898, d0);
+        m.random.first(d1);
+        m.random.second(d0);
     }
 
     // ------------------------------------------------------------------ 0xFDBA

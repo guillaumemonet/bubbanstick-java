@@ -42,7 +42,7 @@ public final class MapScreen {
         this.interpreted = interpreted;
         m = emu.ram;
         c = interpreted ? emu.cpu() : null;
-        m.write16(0x7ef8, stageIndex);
+        m.stage.set(stageIndex);
         m.enableBlitter();
         display = new AmigaDisplay(m);
         if (interpreted) {
@@ -58,7 +58,7 @@ public final class MapScreen {
         if (done) {
             return false;
         }
-        m.write8(0x8269, joy);
+        m.screen.joystick(joy);
         if (!interpreted) {
             done = !bubba.game.MapPorts.frame(m, state);
             return !done;

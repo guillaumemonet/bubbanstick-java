@@ -102,7 +102,7 @@ final class HeroPhysics {
     // ------------------------------------------------------------------ 0xD042
 
     private void move() {
-        w8(0xcac6, bubba.onGround());
+        m.motion.wasOnGround(bubba.onGround());
         w32(0x17506, 0);
         bubba.landed(0);
         bubba.onStix(0);
@@ -122,11 +122,11 @@ final class HeroPhysics {
         bubba.carryX(0);
         bubba.contacts(0);
         bubba.sides(0);
-        int state = r16(0xbda4);
+        int state = m.heroState.state();
         if (state == 0x26 || state == 0x34) {
             return;
         }
-        w8(0xcac2, 0);
+        m.motion.slopeDoneByte(0);
         if (bubba.slowed() != 0) {
             bubba.vx(bubba.vx() >> 1); // 0xD604
         }
@@ -134,13 +134,13 @@ final class HeroPhysics {
         boolean side = solids(swap(bubba.x() + bubba.vx()), bubba.py(), 0);
         if (side || bubba.vx() != 0) {
             int xs = swap(bubba.x() + bubba.vx());
-            w8(0xcad4, 0);
+            m.motion.testCarriersByte(0);
             int attrs = blocks(xs, bubba.lastPy());
-            if ((attrs & 4) != 0 && bubba.timer() == 0 && r8(0x10aba) == 0) {
+            if ((attrs & 4) != 0 && bubba.timer() == 0 && m.status.dead() == 0) {
                 spikesSide(xs);
             } else {
                 if ((attrs & 1) != 0) {
-                    int t = bubba.vx() + bubba.x() - r32(0xcae2);
+                    int t = bubba.vx() + bubba.x() - m.motion.olderX();
                     if (t != 0) {
                         if (t < 0) {
                             xs = sw(xs, snapLeft(xs, (short) bubba.boxX()));
@@ -172,11 +172,11 @@ final class HeroPhysics {
                 }
             }
         }
-        int older = r16(0x11120), oldest = r16(0x11122); // movem.w $11120, d2-d3
-        w16(0x11120, bubba.pvy());
-        w16(0x11122, older);
-        w16(0x11124, oldest);
-        bubba.contacts(bubba.contacts() | r16(0xcac8));
+        int older = m.contacts.lastVy(), oldest = m.contacts.olderVy(); // movem.w $11120, d2-d3
+        m.contacts.lastVy(bubba.pvy());
+        m.contacts.olderVy(older);
+        m.contacts.oldestVy(oldest);
+        bubba.contacts(bubba.contacts() | m.motion.attributes());
         bubba.onGround(0);
         bubba.carrierRef(0);
         int vy = bubba.vy() + bubba.gravity();
@@ -195,19 +195,19 @@ final class HeroPhysics {
             bubba.vy(0);
         }
         int ys = swap(y);
-        w16(0xcad8, 0);
+        m.motion.feet(0);
         if ((short) bubba.pvy() >= 0) {
             int[] ground = ground(bubba.px(), ys);
             int attrs = ground[0], top = ground[1];
-            w16(0xcad8, attrs);
+            m.motion.feet(attrs);
             if ((attrs & 0x200) != 0) {
                 bubba.slowed(0xff);
             }
             if (top != 0) {
                 ys = sw(ys, top);
-                if (r16(0xcac2) == 0 && (attrs & 0x100) != 0) {
-                    w8(0xcac2, 0xff);
-                    int push = r32(0x1089c);
+                if (m.motion.slopeDone() == 0 && (attrs & 0x100) != 0) {
+                    m.motion.slopeDoneByte(0xff);
+                    int push = m.slideSpeed.get();
                     if ((attrs & 0x80) != 0) {
                         push = -push;
                     }
@@ -221,36 +221,36 @@ final class HeroPhysics {
 
     /** 0xD280..0xD600: the landing, {@code ys} = the new y, swapped. */
     private void landing(int ys) {
-        w8(0xcad4, 0xff);
-        w16(0xcad6, ys);
+        m.motion.testCarriersByte(0xff);
+        m.motion.testY(ys);
         int attrs = blocks(bubba.px(), ys);
         if ((short) bubba.onSide() != 0) {
             ys = bubba.sideEdge(); // 0xCDF6 against an object's side: its y
         }
-        if (r16(0xcac2) != 0 || bubba.landed() == 0) {
+        if (m.motion.slopeDone() != 0 || bubba.landed() == 0) {
             if ((attrs & 0x200) != 0) { // 0xD3DE
                 bubba.slowed(0xff);
             }
             notOnCarrier(attrs, ys);
             return;
         }
-        ys = sw(ys, r16(0xcaca) - 1);
-        int carrierVx = r32(0xcacc);
+        ys = sw(ys, m.motion.carrierTop() - 1);
+        int carrierVx = m.motion.carrierVx();
         if (carrierVx != 0) {
             bubba.carryX(carrierVx);
-            int saved = r16(0xcac8);
+            int saved = m.motion.attributes();
             carried();
-            w16(0xcac8, saved);
+            m.motion.attributes(saved);
         }
-        w8(0xcad4, 0);
-        int sCad0 = r32(0xcad0), sCac8 = r16(0xcac8), s64 = bubba.landedWord();
+        m.motion.testCarriersByte(0);
+        int sCad0 = m.motion.carrierVy(), sCac8 = m.motion.attributes(), s64 = bubba.landedWord();
         int under = blocks(bubba.px(), ys) & 0x13;
         bubba.landedWord(s64);
-        w16(0xcac8, sCac8);
-        w32(0xcad0, sCad0);
+        m.motion.attributes(sCac8);
+        m.motion.carrierVy(sCad0);
         if (under != 0) {
             int prev = ys;
-            int v = bubba.vy() + bubba.gravity() + r32(0xcad0);
+            int v = bubba.vy() + bubba.gravity() + m.motion.carrierVy();
             if (v >= 0) {
                 ys = swap(v + bubba.y());
                 ys = sw(ys, snapRight(ys, (short) bubba.boxY(), (short) bubba.boxHeight()));
@@ -262,7 +262,7 @@ final class HeroPhysics {
             }
         }
         // 0xD354
-        attrs = r16(0xcac8);
+        attrs = m.motion.attributes();
         bubba.carrier().ridden(0xff);
         if ((attrs & 0x2d7) == 0) {
             onGround(ys);
@@ -270,12 +270,12 @@ final class HeroPhysics {
         }
         if ((attrs & 0x40) != 0) { // a spring
             bubba.onGround(0);
-            if (r8(0xcac6) != 0) {
+            if (m.motion.wasOnGround() != 0) {
                 onGround(ys);
                 return;
             }
             int vy = -(bubba.vy() - bubba.carrier().vy());
-            if ((r8(0x8269) & 1) != 0) {
+            if ((m.screen.joystick() & 1) != 0) {
                 vy -= 0x30000;
             } else {
                 if (vy >= 0xfffc0000) {
@@ -303,7 +303,7 @@ final class HeroPhysics {
 
     /** 0xD3E8: the map under Bubba (attributes of 0xCDF6). */
     private void notOnCarrier(int attrs, int ys) {
-        if ((attrs & 4) != 0 && bubba.timer() == 0 && r8(0x10aba) == 0) {
+        if ((attrs & 4) != 0 && bubba.timer() == 0 && m.status.dead() == 0) {
             hurt(8);
             if ((short) bubba.pvy() < 0) {
                 rising(attrs, ys);
@@ -327,7 +327,7 @@ final class HeroPhysics {
         }
         bubba.onGround(0);
         int vy = -bubba.vy();
-        if ((r8(0x8269) & 1) != 0) {
+        if ((m.screen.joystick() & 1) != 0) {
             vy -= 0x30000;
         } else {
             // cmpi.l #$FFFC0000, d0 in the original (d1 meant): d0 holds the attributes
@@ -355,7 +355,7 @@ final class HeroPhysics {
             edge(attrs, ys);
             return;
         }
-        if ((r8(0xcac8) & 4) == 0) {
+        if ((m.motion.attributesHigh() & 4) == 0) {
             boolean was = (attrs & 0x400) != 0;
             attrs &= ~0x400;
             if (was) {
@@ -395,7 +395,7 @@ final class HeroPhysics {
 
     /** 0xD4F2: an edge under the feet ($CAD8 bit 7): balancing (state $2E), or nothing. */
     private void edge(int attrs, int ys) {
-        if ((r8(0xcad9) & 0x80) == 0) {
+        if ((m.motion.feetLow() & 0x80) == 0) {
             setY(ys);
             return;
         }
@@ -404,7 +404,7 @@ final class HeroPhysics {
             setY(ys);
             return;
         }
-        if (r16(0x108b6) == 0 && r8(0x10aba) != 0) {
+        if (m.player.immortal() == 0 && m.status.dead() != 0) {
             setY(ys);
             return;
         }
@@ -412,11 +412,11 @@ final class HeroPhysics {
             setY(ys);
             return;
         }
-        if ((r8(0xcad8) & 1) != 0) {
+        if ((m.motion.feetHigh() & 1) != 0) {
             setY(ys);
             return;
         }
-        int state = r16(0xbda4);
+        int state = m.heroState.state();
         if (state == 0x30) {
             setY(ys);
             return;
@@ -425,7 +425,7 @@ final class HeroPhysics {
             landOnBlock(attrs, ys);
             return;
         }
-        if (r8(0xcac6) == 0 && (short) bubba.pvy() <= 1) {
+        if (m.motion.wasOnGround() == 0 && (short) bubba.pvy() <= 1) {
             setY(ys);
             return;
         }
@@ -434,9 +434,8 @@ final class HeroPhysics {
         bubba.fireHeld(0);
         bubba.noThrow(0xff);
         bubba.walking(0);
-        int work = HeroHandlers.WORK;
-        w32(work, 0);
-        w16(work + 4, r16(0xbda4));
+        m.heroWork.longAt(0, 0);
+        m.heroWork.wordAt(4, m.heroState.state());
         boolean sound = true;
         int sub = 0;
         if (bubba.holdsStix() != 0 && (short) (bubba.pvy() - 1) <= 0) {
@@ -447,12 +446,12 @@ final class HeroPhysics {
         }
         if (sound) {
             sub = 0x18;
-            w16(work, 0xfc18);
-            w8(work + 2, 0xff);
+            m.heroWork.wordAt(0, 0xfc18);
+            m.heroWork.byteAt(2, 0xff);
             HeroHandlers.sound(m, 0, 0, m.bubba);
         }
         bubba.subState(sub);
-        w16(0xbda4, 0x2e);
+        m.heroState.state(0x2e);
         int frames = r16(0xa04c + 0x2e) + bubba.subState();
         bubba.frame(r16(0xa04c + 0x38 + (short) frames));
         bubba.vx(0);
@@ -516,7 +515,7 @@ final class HeroPhysics {
             bubba.pushX(0);
         } else {
             bubba.vx(savedSpeed);
-            w8(0xcad4, 0);
+            m.motion.testCarriersByte(0);
             int attrs = blocks(xs, bubba.lastPy());
             if ((attrs & 1) != 0) {
                 int speed = bubba.vx() + bubba.pushX();
@@ -525,13 +524,13 @@ final class HeroPhysics {
                     if ((short) bubba.boxY() < (short) 0xffe0) {
                         // the block above the head, in front ((a0,d1.l) twice: the row's upper
                         // word counted again, as the original does)
-                        int row = mulu(asr4(bubba.lastPy() + bubba.boxY()), r16(0x10a48));
-                        int map = r32(0x10888) + row;
+                        int row = mulu(asr4(bubba.lastPy() + bubba.boxY()), m.level.rowBytes());
+                        int map = m.map.cells() + row;
                         int index = sw(row, 2 * asr4(xs));
                         index = sw(index, r16(map + index));
-                        if ((r16(r32(0x10890) + index) & 1) != 0) {
-                            w8(0xbda1, 2); // scripted joystick: down, 1 frame
-                            w16(0xbda2, 1);
+                        if ((r16(m.map.blocks() + index) & 1) != 0) {
+                            m.heroState.scriptJoystick(2); // scripted joystick: down, 1 frame
+                            m.heroState.scriptTime(1);
                             wallAbove = true;
                         }
                     }
@@ -555,10 +554,10 @@ final class HeroPhysics {
     /** 0xD7D2: moved by the carrier's x speed (+$40). */
     private void carried() {
         int xs = swap(bubba.x() + bubba.carryX());
-        w8(0xcad4, 0);
-        int sCad0 = r32(0xcad0);
+        m.motion.testCarriersByte(0);
+        int sCad0 = m.motion.carrierVy();
         int attrs = blocks(xs, bubba.lastPy());
-        w32(0xcad0, sCad0);
+        m.motion.carrierVy(sCad0);
         if ((attrs & 1) != 0) {
             int speed = bubba.vx() + bubba.carryX();
             if (speed != 0) {
@@ -590,14 +589,14 @@ final class HeroPhysics {
         int n = r16(0x1767a);
         int relSpeed = 0; // a3: Bubba's x speed when the map in front is free, else 0
         if (n != 0 && (mode & 0xffff) == 0) {
-            int width = s16(0x10a48);
+            int width = (short) m.level.rowBytes();
             int row = mulu(asr4(y0), width);
             int speed = bubba.vx() + bubba.carryX() + bubba.pushX();
             if (speed != 0) {
                 int col = asr4(speed > 0 ? x1 : x0);
                 row = sw(row, row + 2 * col);
-                int map = r32(0x10888) + row;
-                int attrsTable = r32(0x10890);
+                int map = m.map.cells() + row;
+                int attrsTable = m.map.blocks();
                 int index = row;
                 int rows = asr4(y1 - 1 - y0); // dbra count
                 int attrs = 0;
@@ -662,10 +661,10 @@ final class HeroPhysics {
                     continue;
                 }
                 bubba.carrierRef(o.address);
-                w16(0xcaca, o.py() + o.boxY() + 1);
+                m.motion.carrierTop(o.py() + o.boxY() + 1);
                 bubba.landed(0xff);
-                w32(0xcad0, o.vy());
-                w32(0xcacc, o.vx());
+                m.motion.carrierVy(o.vy());
+                m.motion.carrierVx(o.vx());
                 edge = top + bubba.boxY();
                 o.ridden(0xff);
                 bset70(1);
@@ -676,7 +675,7 @@ final class HeroPhysics {
                     continue;
                 }
                 bset70(0);
-                if ((r8(0xcac9) & 1) != 0) {
+                if ((m.motion.attributesLow() & 1) != 0) {
                     continue;
                 }
                 bubba.vy(0);
@@ -749,12 +748,12 @@ final class HeroPhysics {
     private int mapUnder(int fall) {
         int ys = swap(bubba.y() + fall);
         int y = ys & 0xffff;
-        int row = mulu(asr4(ys), r16(0x10a48));
+        int row = mulu(asr4(ys), m.level.rowBytes());
         int x = (bubba.px() + bubba.boxX()) & 0xffff;
         int index = sw(row, row + 2 * (short) asr4(x));
         int columns = (x & 0xf) != 0 ? 2 : 1; // dbne count
-        int map = index + r32(0x10888);
-        int attrsTable = r32(0x10890);
+        int map = index + m.map.cells();
+        int attrsTable = m.map.blocks();
         boolean hit = false;
         for (int i = columns; i >= 0; i--) {
             index = sw(index, r16(map));
@@ -765,7 +764,7 @@ final class HeroPhysics {
             }
         }
         if (hit) {
-            map -= s16(0x10a48) + 2;
+            map -= (short) m.level.rowBytes() + 2;
             index = sw(index, r16(map));
             if ((0x13 & r16(attrsTable + index)) != 0) {
                 fall = sw(fall >>> 16, (fall >>> 16) - 0x10) << 16 | (fall & 0xffff);
@@ -785,16 +784,16 @@ final class HeroPhysics {
      * Returns {attributes, new y (a word) or 0}; may set +$72 (on the ground) and +$2C.
      */
     private int[] ground(int x, int y) {
-        w16(0xcac4, y);
+        m.motion.probeY(y);
         int cx = (x + bubba.boxX() + ((short) bubba.boxWidth() >> 1)) & 0xffff;
         int by = (y + bubba.boxY() + bubba.boxHeight()) & 0xffff;
-        int width = r16(0x10a48);
+        int width = m.level.rowBytes();
         int row = mulu(asr4(by), width);
         int offset = sw(row, row + 2 * (short) asr4(cx)); // add.w twice on the mulu long
-        int map = r32(0x10888) + offset;
+        int map = m.map.cells() + offset;
         int top = 0;
         int block = r16(map);
-        int attrsTable = r32(0x10890);
+        int attrsTable = m.map.blocks();
         int attrs = r16(attrsTable + block);
         int path;
         int bottom = by; // d6
@@ -802,11 +801,11 @@ final class HeroPhysics {
         if ((attrs & 0x10) == 0) {
             path = (attrs & 8) == 0 ? 2 : 1; // 0xCD66: 2 = 0xCD9C, 1 = 0xCD6C
         } else {
-            boolean high = (attrs & 2) != 0 && (short) bubba.pvy() >= 0 && (short) (r16(0xcac4) - top) - 8 > 0;
+            boolean high = (attrs & 2) != 0 && (short) bubba.pvy() >= 0 && (short) (m.motion.probeY() - top) - 8 > 0;
             saved = attrs;
             bottom = high ? bottom | 0xf : ((bottom - 0x10) | 0xf) & 0xffff;
             top = bottom;
-            map -= s16(0x10a48);
+            map -= (short) m.level.rowBytes();
             block = r16(map);
             attrs = r16(attrsTable + block);
             if ((attrs & 8) != 0) {
@@ -827,7 +826,7 @@ final class HeroPhysics {
                 return new int[]{attrs, 0};
             }
             // 0xCDB2
-            if ((attrs & 2) != 0 && (short) bubba.pvy() >= 0 && (short) (r16(0xcac4) - top) - 8 > 0) {
+            if ((attrs & 2) != 0 && (short) bubba.pvy() >= 0 && (short) (m.motion.probeY() - top) - 8 > 0) {
                 return new int[]{attrs, 0};
             }
             bubba.onGround(0xff);
@@ -852,16 +851,16 @@ final class HeroPhysics {
      * side), Stix planted, and the objects that carry (+$83 bit 1).
      */
     private int blocks(int x, int y) {
-        w16(0xcac8, 0);
-        w16(0xcaca, 0x7fff);
+        m.motion.attributes(0);
+        m.motion.carrierTop(0x7fff);
         int x0 = (x + bubba.boxX()) & 0xffff;
         int y0 = (y + bubba.boxY()) & 0xffff;
         int x1 = (x0 + bubba.boxWidth()) & 0xffff;
         int y1 = (y0 + bubba.boxHeight()) & 0xffff;
-        int attrsTable = r32(0x10890);
-        int row = mulu(asr4(y0), r16(0x10a48));
+        int attrsTable = m.map.blocks();
+        int row = mulu(asr4(y0), m.level.rowBytes());
         int offset = sw(row, row + ((short) (x0 & 0xfff0) >> 3));
-        int map = r32(0x10888) + offset;
+        int map = m.map.cells() + offset;
         if ((x1 & 0xf) != 0) {
             x1 = (x1 + 0x10) & 0xfff0;
         }
@@ -878,7 +877,7 @@ final class HeroPhysics {
                     attrs |= r16(attrsTable + r16(map));
                     map += 2;
                 }
-                rowStart += s16(0x10a48);
+                rowStart += (short) m.level.rowBytes();
                 map = rowStart;
             }
             attrs &= 0xff55;
@@ -887,27 +886,27 @@ final class HeroPhysics {
             attrs |= lastRow(attrsTable, map, cols, rows, true);
         }
         attrs &= 0xffff;
-        w16(0xcac8, attrs);
-        w32(0xcacc, 0);
-        w32(0xcad0, 0);
-        if (r8(0xcad4) == 0) {
-            return r16(0xcac8);
+        m.motion.attributes(attrs);
+        m.motion.carrierVx(0);
+        m.motion.carrierVy(0);
+        if (m.motion.testCarriersByte() == 0) {
+            return m.motion.attributes();
         }
-        solids(bubba.px(), r16(0xcad6), 1);
-        attrs = r16(0xcac8);
+        solids(bubba.px(), m.motion.testY(), 1);
+        attrs = m.motion.attributes();
         int side = (short) bubba.onSide();
         if (side != 0) {
             if (side > 0) {
                 attrs |= bubba.carrier().flags() & 0x240;
             }
-            w16(0xcac8, attrs);
+            m.motion.attributes(attrs);
             return attrs;
         }
         if ((short) bubba.pvy() < 0) {
-            return r16(0xcac8);
+            return m.motion.attributes();
         }
-        w8(0xcad4, 0);
-        int ty = r16(0xcad6);
+        m.motion.testCarriersByte(0);
+        int ty = m.motion.testY();
         if ((stix.solidity() & 2) != 0) {
             int stixLeft = (short) (((short) stix.direction() >= 8 ? -10 : -22) + stix.px());
             int dx = (short) bubba.px() - stixLeft;
@@ -917,10 +916,10 @@ final class HeroPhysics {
                     bubba.landed(0xff);
                     bubba.onStix(0xff);
                     bubba.carrierRef(stix.address);
-                    w16(0xcaca, stix.py() + 1);
-                    w32(0xcacc, stix.vx());
-                    w32(0xcad0, stix.vy());
-                    return r16(0xcac8);
+                    m.motion.carrierTop(stix.py() + 1);
+                    m.motion.carrierVx(stix.vx());
+                    m.motion.carrierVy(stix.vy());
+                    return m.motion.attributes();
                 }
             }
         }
@@ -929,7 +928,7 @@ final class HeroPhysics {
         int bx1 = (short) (bx0 + bubba.boxWidth());
         int bottom = (short) (ty + bubba.boxY() + bubba.boxHeight());
         Actor carrier = null;
-        int best = s16(0xcaca); // a6: the highest top so far (as Bubba's y)
+        int best = (short) m.motion.carrierTop(); // a6: the highest top so far (as Bubba's y)
         for (int list : new int[]{0x17514, 0x17596}) {
             int n = r16(list);
             for (int i = 0; i < n; i++) {
@@ -961,13 +960,13 @@ final class HeroPhysics {
         }
         bubba.carrierRef(carrier == null ? 0 : carrier.address);
         if (carrier != null) {
-            w16(0xcac8, r16(0xcac8) | (carrier.flags() & 0x240));
-            w16(0xcaca, best);
+            m.motion.attributes(m.motion.attributes() | (carrier.flags() & 0x240));
+            m.motion.carrierTop(best);
             bubba.landed(0xff);
-            w32(0xcad0, carrier.vy());
-            w32(0xcacc, carrier.vx());
+            m.motion.carrierVy(carrier.vy());
+            m.motion.carrierVx(carrier.vx());
         }
-        return r16(0xcac8);
+        return m.motion.attributes();
     }
 
     /**

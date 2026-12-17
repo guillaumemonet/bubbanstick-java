@@ -115,11 +115,11 @@ final class Stage1Natives {
 
     /** $202A: +$44 = $FF when the block at the object's position is a wall or a ground (bits $11). */
     static int inBlock(NativeContext c, Actor o, int a4) {
-        int row = (((short) o.py() >> 4) & 0xffff) * c.ram.read16(0x10a48); // mulu.w
+        int row = (((short) o.py() >> 4) & 0xffff) * c.ram.level.rowBytes(); // mulu.w
         int column = ((short) o.px() >> 4) * 2;
         int cell = (row & 0xffff0000) | ((row + column) & 0xffff); // add.w
-        int block = (row & 0xffff0000) | c.ram.read16(c.ram.read32(0x10888) + cell);
-        o.varByte((c.ram.read16(c.ram.read32(0x10890) + block) & 0x11) != 0 ? 0xff : 0);
+        int block = (row & 0xffff0000) | c.ram.read16(c.ram.map.cells() + cell);
+        o.varByte((c.ram.read16(c.ram.map.blocks() + block) & 0x11) != 0 ? 0xff : 0);
         return a4;
     }
 
@@ -193,12 +193,12 @@ final class Stage1Natives {
     static int chaseBubba(NativeContext c, Actor o, int a4) {
         bubba.cpu.GameMemory m = c.ram;
         bubba.world.Bubba b = m.bubba;
-        if (m.read8(0x1112f) == 0 && CommonNatives.meetsBubba(m, o)) {
+        if (m.contacts.caught() == 0 && CommonNatives.meetsBubba(m, o)) {
             b.timer(0);
             o.flags(4);
-            m.write8(0x11138, 0xff);
-            m.write8(0x1112f, 0xff);
-            m.write32(0x11130, o.address);
+            m.contacts.swallowed(0xff);
+            m.contacts.caught(0xff);
+            m.contacts.catcher(o.address);
         }
         int dx = (short) (b.px() - o.px());
         CommonNatives.limitX(o, CommonNatives.byDistance(m, 0x139e8, dx) + CommonNatives.speed(b.pvx()));

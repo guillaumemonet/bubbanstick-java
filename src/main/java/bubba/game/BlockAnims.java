@@ -23,12 +23,12 @@ final class BlockAnims {
     }
 
     static void phase(GameMemory m) {
-        int max = (short) m.read16(0x10a60);
-        int v = (short) (m.read16(0x10a64) + m.read16(0x10a62));
+        int max = (short) m.level.blockRange();
+        int v = (short) (m.level.blockPhase() + m.level.blockStep());
         if (max <= v) {
             v = (short) (v - max);
         }
-        m.write16(0x10a64, v);
+        m.level.blockPhase(v);
     }
 
     static void run(GameMemory m) {

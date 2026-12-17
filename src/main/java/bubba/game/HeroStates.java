@@ -18,32 +18,30 @@ import bubba.cpu.GameMemory;
  */
 final class HeroStates {
 
-    private static final int STATE = HeroHandlers.STATE;
-
     private HeroStates() {
     }
 
     /** 0x9EFA. */
     static void frame(GameMemory m) {
-        if ((short) m.read16(0xbda2) > 0) {
+        if ((short) m.heroState.scriptTime() > 0) {
             // 0x9EEA: scripted joystick
-            int t = (m.read16(0xbda2) - 1) & 0xffff;
-            m.write16(0xbda2, t);
-            m.write8(0xbda0, t == 0 ? 0xff : 0);
-            m.write8(0x8269, m.read8(0xbda1));
+            int t = (m.heroState.scriptTime() - 1) & 0xffff;
+            m.heroState.scriptTime(t);
+            m.heroState.scriptEnded(t == 0 ? 0xff : 0);
+            m.screen.joystick(m.heroState.scriptJoystick());
         } // else the input routine $833E (0x6CD8: none)
         // 0x9F10
-        int state = m.read16(STATE);
+        int state = m.heroState.state();
         m.bubba.facingLeft(m.bubba.lastFacing());
         int sub = (short) m.bubba.subState();
-        int joy = m.read8(0x8269);
-        if (m.read8(0x10aca) != 0) {
-            epilogue(m, STATE, HeroHandlers.teleportStart(m, joy, sub));
+        int joy = m.screen.joystick();
+        if (m.status.teleport() != 0) {
+            epilogue(m, HeroHandlers.teleportStart(m, joy, sub));
             return;
         }
         if (state != 0x14 && state != 0x12 && state != 0x24
-                && (short) (m.bubba.py() - 0x30 - m.read16(0x10a5e)) >= 0) {
-            epilogue(m, STATE, HeroHandlers.intoWater(m, joy, sub)); // fell out of the map
+                && (short) (m.bubba.py() - 0x30 - m.level.surfacePy()) >= 0) {
+            epilogue(m, HeroHandlers.intoWater(m, joy, sub)); // fell out of the map
             return;
         }
         // 0x9F50: Stix
@@ -68,7 +66,7 @@ final class HeroStates {
                 }
             }
         } else if ((m.bubba.noThrow() & 0x80) == 0) {
-            if (m.read8(0x827d) != 0) {
+            if (m.screen.locked() != 0) {
                 if ((joy & 0x80) != 0) {
                     action = 1;
                 } else if ((joy & 0x40) != 0) {
@@ -94,21 +92,21 @@ final class HeroStates {
             // 0x9FCE: the handler of the state (relative offsets from 0xA014)
             sub = HeroHandlers.handle(m, 0xa014 + (short) m.read16(0xa014 + (short) state), joy, sub);
         }
-        epilogue(m, STATE, sub);
+        epilogue(m, sub);
     }
 
     /** 0x9FD8: the sub-state stored, the animation frame of the state / sub-state. */
-    static void epilogue(GameMemory m, int stateWord, int sub) {
+    static void epilogue(GameMemory m, int sub) {
         m.bubba.subState(sub);
-        m.bubba.joystick(m.read8(0x8269));
+        m.bubba.joystick(m.screen.joystick());
         if ((short) m.bubba.timer() > 0) {
             m.bubba.timer(m.bubba.timer() - 1);
         }
-        int state = m.read16(stateWord);
-        if (m.read8(stateWord - 4) != 0) { // $BDA0: end of the scripted joystick
-            m.write8(stateWord - 4, 0);
-            if (m.read32(stateWord + 0x22) != 0) { // $BDC6: a pending action
-                m.write16(stateWord, 0x2c);
+        int state = m.heroState.state();
+        if (m.heroState.scriptEnded() != 0) {
+            m.heroState.scriptEnded(0);
+            if (m.heroWork.pendingAction() != 0) {
+                m.heroState.state(0x2c);
             }
         }
         int frames = m.read16(0xa04c + (short) state);

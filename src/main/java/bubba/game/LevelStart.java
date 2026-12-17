@@ -24,30 +24,30 @@ public final class LevelStart {
 
     /** 0x6C18. */
     public static void start(GameMemory m) {
-        m.write32(0x1113a, m.read32(0x6c1a)); // relocated immediates
-        m.write32(0x1113e, m.read32(0x6c24));
-        m.write8(0x10a66, 0);
-        m.write32(0x1114a, m.cameraLimits.minX());
-        m.write32(0x1114e, m.cameraLimits.maxX());
-        m.write32(0x108ea, 0x7bc8);
+        m.contacts.protection(m.read32(0x6c1a)); // relocated immediates
+        m.contacts.colours(m.read32(0x6c24));
+        m.level.checked(0);
+        m.contacts.minX(m.cameraLimits.minX());
+        m.contacts.maxX(m.cameraLimits.maxX());
+        m.levelEnd.soundDriver(0x7bc8);
         clearAnims(m);
         m.levelCode.start(0x10b18 + (short) m.read16(0x10b18)); // the level's start routine
-        m.write32(0x42a2, m.read32(0x6c5e));
+        m.fade.list(m.read32(0x6c5e));
         m.camera.x(0);
         m.bubba.x(0x900000);
         Respawn.checkPoint(m); // 0xCAEA
-        m.write16(0x108c2, 0);
-        m.write16(0x108c4, 0);
-        if (m.read8(0x108e8) == 0) {
+        m.heroPicture.frame(0);
+        m.heroPicture.facingWord(0);
+        if (m.levelEnd.again() == 0) {
             m.write32(0x833e, 0x6cd8); // the input routine: none
             m.write32(0x10aa8, 0x17596);
             m.write32(0x10aac, 0x17514);
-            m.write16(0x10b0a, 0);
+            m.clock.frames(0);
         }
         m.write32(0x5a6e, 0);
         // 0x6CB8: Bubba standing (0xA652) or jumping for joy (0xB96E), then the epilogue 0x9FD8
-        int sub = m.read8(0x108e7) == 0 ? HeroHandlers.standing(m) : HeroHandlers.levelEndStart(m);
-        HeroStates.epilogue(m, HeroHandlers.STATE, sub);
+        int sub = m.levelEnd.done() == 0 ? HeroHandlers.standing(m) : HeroHandlers.levelEndStart(m);
+        HeroStates.epilogue(m, sub);
     }
 
     /** 0xC666: block animation queue cleared (the count at $C750, then 20 entries of $16 bytes). */
@@ -73,15 +73,15 @@ public final class LevelStart {
             m.write32(0x83cc + 4 * k, m.read32(0x8618 + 4 * k));
         }
         int bar = m.read32(0x82a6);
-        m.write32(0x10ab0, 0);
-        m.write16(0x10ab4, 0);
-        m.write16(0x10ab6, 1);
-        m.write16(0x10ab8, m.read16(0x108be)); // energy refilled step by step from there
-        m.write16(0x108be, 0);
-        m.write32(0x10aba, 0);
+        m.status.points(0);
+        m.status.livesChange(0);
+        m.status.energyChange(1);
+        m.status.energySteps(m.player.energy()); // energy refilled step by step from there
+        m.player.energy(0);
+        m.status.deadLong(0);
         // score: 6 BCD digits, from the right
         int step = 0x6b0001; // the low word is the next step, swapped after each glyph
-        int score = m.read32(0x108b8) >>> 8;
+        int score = m.player.score() >>> 8;
         int pos = bar + 0x1519;
         for (int i = 0; i < 6; i++) {
             copyGlyph(m, FONT + (score & 0xf) * GLYPH, pos);
@@ -90,7 +90,7 @@ public final class LevelStart {
             step = swap(step);
         }
         // energy: full boxes then empty ones (6 in all)
-        int full = m.read16(0x108be);
+        int full = m.player.energy();
         int empty = (6 - full) & 0xffff;
         pos = bar + 0x1478;
         for (int i = 0; i < full; i++) {
@@ -104,7 +104,7 @@ public final class LevelStart {
             step = swap(step);
         }
         // lives: the "x" and the digit, interleaved
-        int lives = (short) m.read16(0x108bc);
+        int lives = (short) m.player.lives();
         if (lives > 10) {
             lives = 10;
         }
@@ -114,7 +114,7 @@ public final class LevelStart {
             m.write8(dst++, m.read8(x + i));
             m.write8(dst++, m.read8(digit + i));
         }
-        m.write32(0x10ac6, 0xffff0000);
+        m.status.faceShownLong(0xffff0000);
     }
 
     private static void copyGlyph(GameMemory m, int src, int dst) {

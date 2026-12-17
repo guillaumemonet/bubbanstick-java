@@ -37,10 +37,10 @@ public final class ObjectLife {
 
     static void activate(GameMemory m) {
         m.write8(0x1750c, 0);
-        m.write8(0x1750e, (m.read8(0x10a42) & 0x20) | (m.read8(0x10a43) & 0x10));
+        m.write8(0x1750e, (m.level.sectionHigh() & 0x20) | (m.level.sectionLow() & 0x10));
         boolean byX = m.read16(0x178c6) != 0;
-        int scrollMain = w(m, byX ? 0x8264 : 0x8266);   // axis of the sorted list
-        int scrollOther = w(m, byX ? 0x8266 : 0x8264);
+        int scrollMain = (short) (byX ? m.screen.scrollX() : m.screen.scrollY());   // axis of the sorted list
+        int scrollOther = (short) (byX ? m.screen.scrollY() : m.screen.scrollX());
         int camA = (short) (byX ? m.camera.px() : m.camera.py());     // sorted axis
         int camB = (short) (byX ? m.camera.py() : m.camera.px());     // checked axis
         int offA = byX ? 2 : 4, offB = byX ? 4 : 2;     // record fields
@@ -382,14 +382,7 @@ public final class ObjectLife {
         if (o.state() != 2 && (o.flags() & 0xc) != 0) {
             o.hittable(1);
         }
-        int d0 = m.read32(0x10894), d1 = m.read32(0x10898);
-        d1 = (d1 & 0xffff0000) | ((d1 ^ d0) & 0xffff);
-        int ww = d1 & 0xffff;
-        d1 = (d1 & 0xffff0000) | (((ww >>> 1) | (ww << 15)) & 0xffff);
-        d0 = (d0 & 0xffff0000) | ((d0 ^ d1) & 0xffff);
-        d0 = (d0 << 16) | (d0 >>> 16);
-        m.write32(0x10898, d0);
-        m.write32(0x10894, d1);
+        int d0 = m.random.next();
         d0 = (d0 & 0xffff0000) | (d0 & 0xff);
         o.random(d0 & 0xffff);
         o.landed(0);
@@ -484,7 +477,8 @@ public final class ObjectLife {
                 }
             }
             if ((bits & 4) != 0) { // hero attack box
-                if (x1 > w(m, 0xbdca) && x0 < w(m, 0xbdce) && y1 > w(m, 0xbdcc) && y0 < w(m, 0xbdd0)) {
+                if (x1 > (short) m.stixBox.left() && x0 < (short) m.stixBox.right()
+                        && y1 > (short) m.stixBox.top() && y0 < (short) m.stixBox.bottom()) {
                     return true;
                 }
             }

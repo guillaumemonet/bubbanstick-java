@@ -14,10 +14,6 @@ import static bubba.entity.natives.NativeContext.SET;
  */
 final class Stage4Natives {
 
-    /** Water surface y (word). */
-    private static final int WATER = 0x10a50;
-    /** Second reference line (long: y word + fraction). */
-    private static final int LINE = 0x10a5e;
 
     private Stage4Natives() {
     }
@@ -26,8 +22,8 @@ final class Stage4Natives {
         r.put(0x2060, Stage4Natives::aboveWater44);
         CommonNatives.register(r, 0x88a);
         r.put(0x12d44 - SET, (c, o, a4) -> { // the water rises
-            c.ram.write16(0x10a54, c.ram.read16(0x10a54) - 1);
-            c.ram.write32(0x10a58, 0x8000);
+            c.ram.level.waterGoalPy(c.ram.level.waterGoalPy() - 1);
+            c.ram.level.waterSpeed(0x8000);
             return a4;
         });
         r.put(0x12d64 - SET, (c, o, a4) -> { // Bubba is blown up; $12D5C from 8 particles on
@@ -39,18 +35,18 @@ final class Stage4Natives {
         r.put(0x13522 - SET, Stage4Natives::stixInside);
         r.put(0x13e9e - SET, (c, o, a4) -> {
             if (o.zone() != 1) {
-                c.ram.write8(0x10ae8, o.zone());
+                c.ram.script.zone1(o.zone());
             }
             return a4;
         });
         r.put(0x13eb0 - SET, (c, o, a4) -> {
-            c.ram.write8(0x10ae9, o.zone());
+            c.ram.script.zone2(o.zone());
             return a4;
         });
         r.put(0x13f00 - SET, (c, o, a4) -> randomFace(c, o, a4, 0x11e, 0x11e, 0x13f40));
         r.put(0x13f6c - SET, (c, o, a4) -> randomFace(c, o, a4, 0x144, 0x148, 0x13fac));
-        r.put(0x14110 - SET, (c, o, a4) -> floatAt(o, a4, c.ram.read32(LINE) + 0x200000));
-        r.put(0x143fc - SET, (c, o, a4) -> floatAt(o, a4, c.ram.read32(LINE) + 0x200000));
+        r.put(0x14110 - SET, (c, o, a4) -> floatAt(o, a4, c.ram.level.surface() + 0x200000));
+        r.put(0x143fc - SET, (c, o, a4) -> floatAt(o, a4, c.ram.level.surface() + 0x200000));
         r.put(0x14646 - SET, (c, o, a4) -> floatAt(o, a4, 0x23d0000));
         r.put(0x144ce - SET, Stage4Natives::driftLeft);
         r.put(0x1459e - SET, Stage4Natives::driftLeft);
@@ -70,7 +66,7 @@ final class Stage4Natives {
         r.put(0x224e, Stage4Natives::swimmerSurface);
         r.put(0x24c8, Stage4Natives::bob);
         r.put(0x2816, Stage4Natives::surfaceAnim);
-        r.put(0x2d04, (c, o, a4) -> (c.ram.read16(0x10896) & 0xffff) < 0x2000 ? a4 : SET + 0x2d1c);
+        r.put(0x2d04, (c, o, a4) -> c.ram.random.word(1) < 0x2000 ? a4 : SET + 0x2d1c);
         r.put(0x2e18, (c, o, a4) -> {
             o.varLong(o.behaviour());
             o.behaviour(0);
@@ -91,12 +87,12 @@ final class Stage4Natives {
         });
         r.put(0x32e6, Stage4Natives::floater);
         r.put(0x3398, (c, o, a4) -> {
-            o.varByte((short) ((short) o.py() - 4) < (short) c.ram.read16(WATER) ? 0xff : 0);
+            o.varByte((short) ((short) o.py() - 4) < (short) c.ram.level.waterPy() ? 0xff : 0);
             return a4;
         });
         r.put(0x33b4, Stage4Natives::floaterRestore);
         r.put(0x340a, (c, o, a4) -> {
-            o.y(c.ram.read32(LINE) + 0xc0000);
+            o.y(c.ram.level.surface() + 0xc0000);
             o.vy(0);
             return a4;
         });
@@ -110,12 +106,12 @@ final class Stage4Natives {
     }
 
     private static short water(NativeContext c) {
-        return (short) c.ram.read16(WATER);
+        return (short) c.ram.level.waterPy();
     }
 
     /** $18B4: if y-8 <= line ($10A5E): +$82 = 0, a4 = $189E; else keep a4. */
     static int aboveLine(NativeContext c, Actor o, int a4) {
-        if ((short) ((short) o.py() - 8) > (short) c.ram.read16(LINE)) {
+        if ((short) ((short) o.py() - 8) > (short) c.ram.level.surfacePy()) {
             return a4;
         }
         o.flags(0);
@@ -124,7 +120,7 @@ final class Stage4Natives {
 
     /** $18CC: the reverse of $18B4: if y-8 > line: +$82 = 8, a4 = $1882. */
     static int belowLine(NativeContext c, Actor o, int a4) {
-        if ((short) ((short) o.py() - 8) <= (short) c.ram.read16(LINE)) {
+        if ((short) ((short) o.py() - 8) <= (short) c.ram.level.surfacePy()) {
             return a4;
         }
         o.flags(8);
@@ -173,13 +169,13 @@ final class Stage4Natives {
         }
         GameMemory m = c.ram;
         int d0 = (short) (face << 2);
-        int row = m.read16(0x10a48);
+        int row = m.level.rowBytes();
         int d1 = (((short) ((short) o.py() - 1)) >> 4) & 0xffff;
         d1 = d1 * row; // mulu.w
         int d2 = ((((short) (short) o.px()) >> 4) * 2) & 0xffff;
         d1 = (d1 & 0xffff0000) | ((d1 + d2) & 0xffff); // add.w
-        int a0 = m.read32(0x10888) + d1;
-        int a1 = m.read32(0x10890);
+        int a0 = m.map.cells() + d1;
+        int a1 = m.map.blocks();
         int a2 = a0;
         a0 += (short) row;
         d1 = (d1 & 0xffff0000) | m.read16(a0);
@@ -359,7 +355,7 @@ final class Stage4Natives {
             }
             if (o.landed() != 0) { // $22C4
                 o.vx(0);
-                c.ram.write8(0x10a67, 0);
+                c.ram.level.push(0);
                 return a4;
             }
             if (d1 == 0) {
@@ -383,7 +379,7 @@ final class Stage4Natives {
         if (o.ridden() == 0) {
             d3 = 0;
         }
-        c.ram.write8(0x10a67, d3);
+        c.ram.level.push(d3);
         return a4;
     }
 
@@ -399,14 +395,13 @@ final class Stage4Natives {
         boolean set46 = true;
         if (d0 < 0) {
             if ((short) o.pvy() > -10) {
-                int a0 = 0x10ada;
-                if (o.vy() == 0 && o.var2Byte() == 0 && (short) c.ram.read16(a0) < 0) {
+                if (o.vy() == 0 && o.var2Byte() == 0 && (short) c.ram.script.word(0) < 0) {
                     o.vy(0x20000);
                 }
                 int v = o.vy() - 0x4000; // $2508
                 o.vy(v);
                 o.var2Byte(v == 0 ? 0xff : 0);
-                c.ram.write32(a0, v);
+                c.ram.script.longAt(0x08, v);
                 set46 = false;
             }
         } else {
@@ -437,7 +432,7 @@ final class Stage4Natives {
         a4 = SET + 0x28ce;
         int d1 = (short) (water(c) - (short) o.py());
         if (d1 <= -0x20) {
-            int flag = (byte) c.ram.read8(0x10a5c);
+            int flag = (byte) c.ram.level.waterMove();
             if (flag == 0) { // $2872
                 int r = c.random() & 0xffff;
                 if (r < 0x51e) {
@@ -542,7 +537,7 @@ final class Stage4Natives {
 
     /** $3E32: protection check: the long at ((L_1113A) + $4098) must be $38891291, else a4 - 1. */
     static int protection(NativeContext c, Actor o, int a4) {
-        int a0 = c.ram.read32(0x1113a);
+        int a0 = c.ram.contacts.protection();
         return c.ram.read32(a0 + 0x4098) != 0x38891291 ? a4 - 1 : a4;
     }
 
@@ -568,8 +563,8 @@ final class Stage4Natives {
         o.x(o.x() + vx);
         o.y(o.y() + vy);
         c.ram.bubba.x(c.ram.bubba.x() + vx);
-        c.ram.write16(0x1090e, o.py() - c.ram.bubba.py());
-        c.ram.write8(0x108c2, 0xff);
+        c.ram.cameraLimits.bubbaY(o.py() - c.ram.bubba.py());
+        c.ram.heroPicture.frameHigh(0xff);
         if (o.animationLoop() == 0xffff) {
             return stopped;
         }
@@ -597,7 +592,7 @@ final class Stage4Natives {
     /** $2060: byte +$44 = $FF when y - 16 is above the water surface (word $10A50), signed. */
     static int aboveWater44(NativeContext c, Actor o, int a4) {
         int d0 = (short) (o.py() - 0x10);
-        o.varByte(d0 < (short) c.ram.read16(0x10a50) ? 0xff : 0); // cmp.w / slt
+        o.varByte(d0 < (short) c.ram.level.waterPy() ? 0xff : 0); // cmp.w / slt
         return a4;
     }
 
@@ -607,7 +602,7 @@ final class Stage4Natives {
      * $2E96 when d0 >= 0, $2EB0 when d0 < 0.
      */
     static int leaveWater(NativeContext c, Actor o, int a4) {
-        int d0 = (short) (o.py() - 0x10 - c.ram.read16(0x10a50));
+        int d0 = (short) (o.py() - 0x10 - c.ram.level.waterPy());
         if (d0 <= 0 && o.landed() != 0) {
             o.animation(o.animationReturn());
             o.animationTimer(o.var());
@@ -647,10 +642,10 @@ final class Stage4Natives {
     /** $12FD8: the four counters $10AD4 up by one, each back to 0 at its limit ($12FFA). */
     static int turnCounters(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        m.write32(0x10ad4, m.read32(0x10ad4) + 0x1010101);
+        m.script.clock(m.script.clock() + 0x1010101);
         for (int i = 0; i < 4; i++) {
-            int v = (byte) m.read8(0x10ad4 + i), limit = (byte) m.read8(0x12ffa + i);
-            m.write8(0x10ad4 + i, v < limit ? v : v - limit);
+            int v = (byte) m.script.clockByte(i), limit = (byte) m.read8(0x12ffa + i);
+            m.script.clockByte(i, v < limit ? v : v - limit);
         }
         return a4;
     }
@@ -697,6 +692,6 @@ final class Stage4Natives {
     static int driftLeft(NativeContext c, Actor o, int a4) {
         o.x(o.x() - 0x40000);
         o.vx(0);
-        return floatAt(o, a4, c.ram.read32(LINE) + 0x180000);
+        return floatAt(o, a4, c.ram.level.surface() + 0x180000);
     }
 }

@@ -111,9 +111,9 @@ public final class EndingScene implements Scene {
 
     private void program(byte[] credits, byte[] theEnd) {
         now(() -> {
-            m.write32(0x42a2, PICTURE_LIST); // 0x2C: colours saved then cleared
+            m.fade.list(PICTURE_LIST); // 0x2C: colours saved then cleared
             Fades.snapshotAndClear(m);
-            m.write16(0x42a8, 0);
+            m.fade.steps(0);
             music("music/complete.mod");
             timer = 0;
         });
@@ -146,7 +146,7 @@ public final class EndingScene implements Scene {
             picture = -1;
             textScreen = true;
             music("music/title.mod");
-            m.write32(0x42a2, TEXT_LIST);
+            m.fade.list(TEXT_LIST);
             Fades.clear(m);
             for (int c = 0; c < 9; c++) {
                 m.write16(0x1ac5c + 2 * c, m.read16(0x49c + 2 * c));
@@ -158,13 +158,13 @@ public final class EndingScene implements Scene {
         then(() -> script.vbl());
         now(() -> timer = 0x12c);
         then(() -> timer <= 0);
-        now(() -> Fades.request(m, 0x420a, m.read32(0x42a2), m.read16(0x49c), 0));
+        now(() -> Fades.request(m, 0x420a, m.fade.list(), m.read16(0x49c), 0));
         then(() -> !Fades.running(m));
         now(() -> script = new Script(theEnd, 0));
         then(() -> script.vbl());
         now(() -> {
             volumeStep = -2; // 0x26E
-            Fades.request(m, 0x4092, m.read32(0x42a2), 0, 0);
+            Fades.request(m, 0x4092, m.fade.list(), 0, 0);
             timer = 0x96;
         });
         then(() -> timer <= 0);
@@ -294,11 +294,11 @@ public final class EndingScene implements Scene {
                     return 1;
                 }
                 case 0x0c -> { // 0x3EA: colours to the background colour
-                    Fades.request(m, 0x420a, m.read32(0x42a2), m.read16(0x49c), 0);
+                    Fades.request(m, 0x420a, m.fade.list(), m.read16(0x49c), 0);
                     return 0;
                 }
                 case 0x10 -> { // 0x404: colours to the table 0x49C
-                    Fades.request(m, 0x424e, m.read32(0x42a2), 0, 0x49c);
+                    Fades.request(m, 0x424e, m.fade.list(), 0, 0x49c);
                     return 0;
                 }
                 case 0x14 -> { // 0x41C: wait for the end of the fade

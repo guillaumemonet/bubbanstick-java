@@ -7,8 +7,6 @@ import bubba.level.LevelData;
 public final class NativeContext {
 
     public static final int SET = GameMemory.SET_BASE;
-    /** Random generator state of the game (two longs at $10894, routine inlined in many places). */
-    private static final int RNG = 0x10894;
 
     public final GameMemory ram;
     public final LevelData level;
@@ -36,27 +34,16 @@ public final class NativeContext {
         return playing ? bubba.game.ObjectLife.spawnChild(ram, parent, index & 0xffff) : null;
     }
 
-    /**
-     * The game's random generator: move.l (a0)+,d0 / move.l (a0),d1 / eor.w d0,d1 / ror.w #1,d1 /
-     * eor.w d1,d0 / swap d0 / move.l d0,(a0) / move.l d1,-(a0). Returns d0 (32 bits).
-     */
+    /** One step of the game's random generator ({@link bubba.world.Random#next}). */
     public int random() {
-        int d0 = ram.read32(RNG), d1 = ram.read32(RNG + 4);
-        d1 = (d1 & 0xffff0000) | ((d1 ^ d0) & 0xffff);
-        int w = d1 & 0xffff;
-        d1 = (d1 & 0xffff0000) | (((w >>> 1) | (w << 15)) & 0xffff);
-        d0 = (d0 & 0xffff0000) | ((d0 ^ d1) & 0xffff);
-        d0 = (d0 << 16) | (d0 >>> 16);
-        ram.write32(RNG + 4, d0);
-        ram.write32(RNG, d1);
-        return d0;
+        return ram.random.next();
     }
 
     /** Block attribute word of the map cell (bx, by) - what the game reads through L_10888/L_10890. */
     public int cellAttribute(int bx, int by) {
         if (playing) { // the tables in memory, as the game reads them
-            int cell = ram.read16(ram.read32(0x10888) + ((by * ram.read16(0x10a48) + 2 * bx) & 0xffffffff));
-            return ram.read16(ram.read32(0x10890) + cell);
+            int cell = ram.read16(ram.map.cells() + ((by * ram.level.rowBytes() + 2 * bx) & 0xffffffff));
+            return ram.read16(ram.map.blocks() + cell);
         }
         return level.attribute(level.block(bx, by));
     }

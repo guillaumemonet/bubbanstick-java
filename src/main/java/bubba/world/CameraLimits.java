@@ -2,13 +2,13 @@ package bubba.world;
 
 import bubba.cpu.GameMemory;
 
-/** How far the camera can go in the level, and the offsets of a shaken screen. */
+/** How far the camera can go in the level, the offsets of a shaken screen, and Bubba's. */
 public final class CameraLimits extends Record {
 
     public static final int ADDRESS = 0x108fa;
 
     public CameraLimits(GameMemory memory) {
-        super(memory, ADDRESS, 0x14);
+        super(memory, ADDRESS, 0x16);
     }
 
     /** Lowest camera x, 16.16. */
@@ -81,5 +81,14 @@ public final class CameraLimits extends Record {
 
     public void shakeY(int v) {
         wordAt(0x12, v);
+    }
+
+    /** Y offset of Bubba's picture (pixels). */
+    public int bubbaY() {
+        return wordAt(0x14);
+    }
+
+    public void bubbaY(int v) {
+        wordAt(0x14, v);
     }
 }

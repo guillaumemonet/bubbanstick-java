@@ -18,7 +18,7 @@ import bubba.cpu.GameMemory;
  */
 final class HeroSprite {
 
-    private static final int HERO = 0x10910, CTL = 0x840c, REVERSE = 0x573a, COUNTS = 0x55f6;
+    private static final int CTL = 0x840c, REVERSE = 0x573a, COUNTS = 0x55f6;
 
     private HeroSprite() {
     }
@@ -30,9 +30,9 @@ final class HeroSprite {
         int a1 = m.read32(0x8442);
         int d0 = (m.bubba.px() + 0x91 - m.camera.px()) & 0xffff;
         int d1 = 0xc0;
-        if (m.read8(0x10abc) != 0 || (m.bubba.sides() & 2) != 0) {
+        if (m.status.over() != 0 || (m.bubba.sides() & 2) != 0) {
             d0 = (d0 - m.cameraLimits.shakeX()) & 0xffff;
-            d1 = (d1 + m.read16(0x1090e)) & 0xffff;
+            d1 = (d1 + m.cameraLimits.bubbaY()) & 0xffff;
         }
         a0 += (short) m.read16(a0 + 2 + ((2 * frame) & 0xffff));
         int dx = m.read16(a0), dy = m.read16(a0 + 2), dxFlipped = m.read16(a0 + 4);
@@ -53,17 +53,17 @@ final class HeroSprite {
         m.write8(CTL + 1, d0);
         m.write8(CTL + 3, ctl);
 
-        boolean same = m.read16(0x108c2) == frame;
-        m.write8(0x108c5, same ? 0xff : 0);
+        boolean same = m.heroPicture.frame() == frame;
+        m.heroPicture.same(same ? 0xff : 0);
         if (same) {
-            same = m.read8(0x108c4) == facing;
-            m.write8(0x108c5, same ? 0xff : 0);
+            same = m.heroPicture.facing() == facing;
+            m.heroPicture.same(same ? 0xff : 0);
             if (same) {
                 return;
             }
         }
-        m.write8(0x108c4, facing);
-        m.write16(0x108c2, frame);
+        m.heroPicture.facing(facing);
+        m.heroPicture.frame(frame);
         m.write8(CTL, d1);
         m.write8(CTL + 2, d1);
         int v = m.read32(CTL);

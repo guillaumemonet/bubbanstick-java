@@ -14,8 +14,7 @@ import bubba.cpu.GameMemory;
  */
 public final class Fades {
 
-    static final int LIST = 0x42a2, MASK = 0x42a6, COUNT = 0x42a8, TARGET = 0x42aa, ROUTINE = 0x42ac,
-            TABLE = 0x42b0, SNAPSHOT = 0x1ac5c;
+    static final int SNAPSHOT = 0x1ac5c;
 
     private static boolean reported;
 
@@ -27,22 +26,22 @@ public final class Fades {
      * VBL), {@code d0} = target colour (0x420A), {@code a2} = target table (0x424E).
      */
     public static void request(GameMemory m, int routine, int list, int d0, int a2) {
-        m.write32(LIST, list);
-        m.write32(MASK, 0xf0030);
-        m.write16(TARGET, d0);
-        m.write32(ROUTINE, routine);
-        m.write32(TABLE, a2);
+        m.fade.list(list);
+        m.fade.mask(0xf0030);
+        m.fade.target(d0);
+        m.fade.routine(routine);
+        m.fade.table(a2);
     }
 
     /** True while a fade runs (counter $42A8 not zero, code 0x3FE8). */
     public static boolean running(GameMemory m) {
-        return m.read16(COUNT) != 0;
+        return m.fade.steps() != 0;
     }
 
     /** One VBL: the fade step, if one is running. */
     public static void vbl(GameMemory m) {
-        if ((short) m.read16(COUNT) > 0) {
-            run(m, m.read32(ROUTINE));
+        if ((short) m.fade.steps() > 0) {
+            run(m, m.fade.routine());
         }
     }
 
@@ -51,14 +50,14 @@ public final class Fades {
             case 0x4092 -> snapshot(m);
             case 0x407a -> { // snapshot, then 16 steps down
                 snapshot(m);
-                m.write16(COUNT, 0x10);
-                m.write32(ROUTINE, 0x40f8);
+                m.fade.steps(0x10);
+                m.fade.routine(0x40f8);
             }
             case 0x40f8 -> down(m);
             case 0x4136 -> maskDown(m);
             case 0x416c -> { // 16 steps up to the snapshot
-                m.write16(COUNT, 0x10);
-                m.write32(ROUTINE, 0x417e);
+                m.fade.steps(0x10);
+                m.fade.routine(0x417e);
                 up(m);
             }
             case 0x417e -> up(m);
@@ -70,7 +69,7 @@ public final class Fades {
                     reported = true;
                     System.err.printf("fade routine $%05X unknown: stopped%n", routine);
                 }
-                m.write16(COUNT, 0);
+                m.fade.steps(0);
             }
         }
     }
@@ -81,7 +80,7 @@ public final class Fades {
     }
 
     private static void each(GameMemory m, Colour fn) {
-        int a = m.read32(LIST);
+        int a = m.fade.list();
         for (int guard = 0; guard < 256; guard++, a += 8) {
             int addr = m.read32(a);
             int n = (short) m.read16(a + 4);
@@ -103,7 +102,7 @@ public final class Fades {
             p[0] += 2;
         });
         m.write16(0x40ca, (p[0] - SNAPSHOT) >> 1);
-        m.write32(ROUTINE, 0x4136);
+        m.fade.routine(0x4136);
     }
 
     /** 0x4092 then 0x40CC, as at the start of a level (code 0x3A86). */
@@ -132,7 +131,7 @@ public final class Fades {
             }
             m.write16(addr, c);
         });
-        m.write16(COUNT, m.read16(COUNT) - 1);
+        m.fade.steps(m.fade.steps() - 1);
     }
 
     /** 0x417E: every component one step towards the snapshot. */
@@ -152,7 +151,7 @@ public final class Fades {
             }
             m.write16(addr, c);
         });
-        m.write16(COUNT, m.read16(COUNT) - 1);
+        m.fade.steps(m.fade.steps() - 1);
     }
 
     /** Component mask of this step ($42A6): blue, red, green, blue... */
@@ -161,13 +160,13 @@ public final class Fades {
         if (mask == 0) {
             mask = 0xf00;
         }
-        m.write16(MASK, mask);
-        m.write16(COUNT, m.read16(COUNT) - 1);
+        m.fade.mask16(mask);
+        m.fade.steps(m.fade.steps() - 1);
     }
 
     /** 0x4136: the component of the mask one step down. */
     private static void maskDown(GameMemory m) {
-        int mask = m.read16(MASK), one = mask & 0x111;
+        int mask = m.fade.mask16(), one = mask & 0x111;
         each(m, addr -> {
             if ((m.read16(addr) & mask) != 0) {
                 m.write16(addr, m.read16(addr) - one);
@@ -178,7 +177,7 @@ public final class Fades {
 
     /** 0x41CA: the component of the mask one step up, unless it equals the snapshot's. */
     private static void maskUp(GameMemory m) {
-        int mask = m.read16(MASK), one = mask & 0x111;
+        int mask = m.fade.mask16(), one = mask & 0x111;
         int[] t = {SNAPSHOT};
         each(m, addr -> {
             int c = m.read16(addr), d = (c ^ m.read16(t[0])) & mask;
@@ -192,7 +191,7 @@ public final class Fades {
 
     /** 0x420E: the component of the mask one step towards the one of the colour $42AA. */
     private static void toConstant(GameMemory m) {
-        int mask = m.read16(MASK), one = mask & 0x111, target = m.read16(TARGET) & mask;
+        int mask = m.fade.mask16(), one = mask & 0x111, target = m.fade.target() & mask;
         each(m, addr -> {
             int c = m.read16(addr) & mask;
             if (c > target) {
@@ -209,8 +208,8 @@ public final class Fades {
      * colour register of the copper move (word before the colour - $180).
      */
     private static void toTable(GameMemory m) {
-        int mask = m.read16(MASK), one = mask & 0x111, table = m.read32(TABLE);
-        int a = m.read32(LIST);
+        int mask = m.fade.mask16(), one = mask & 0x111, table = m.fade.table();
+        int a = m.fade.list();
         for (int guard = 0; guard < 256; guard++, a += 8) {
             int addr = m.read32(a);
             int n = (short) m.read16(a + 4);

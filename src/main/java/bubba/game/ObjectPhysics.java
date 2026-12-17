@@ -41,7 +41,7 @@ final class ObjectPhysics {
      */
     static int step(GameMemory m, Actor o, int a4) {
         o.mapHits(0);
-        m.write8(0xcac2, 0);
+        m.motion.slopeDoneByte(0);
         if (o.landedLow() != 0) {
             int v = o.vx();
             if (v != 0) {
@@ -53,7 +53,7 @@ final class ObjectPhysics {
         int vx = o.vx() + o.carryX() + o.pushX();
         int x = o.x() + vx;
         int xi = (short) (x >> 16), xf = x & 0xffff;
-        m.write8(0xcad4, 0);
+        m.motion.testCarriersByte(0);
         int f = groundProbe(m, o, xi, (short) o.lastPy());
         if ((f & 4) != 0) {
             // 0xEE8C: thrown back from a wall
@@ -114,9 +114,9 @@ final class ObjectPhysics {
             }
             if (d3 != 0) {
                 yi = (short) d3;
-                if (m.read16(0xcac2) == 0 && (d0 & 0x100) != 0) {
-                    m.write8(0xcac2, 0xff);
-                    int slide = m.read32(0x1089c);
+                if (m.motion.slopeDone() == 0 && (d0 & 0x100) != 0) {
+                    m.motion.slopeDoneByte(0xff);
+                    int slide = m.slideSpeed.get();
                     boolean neg = (d0 & 0x80) != 0;
                     d0 &= ~0x80;
                     o.pushX(neg ? -slide : slide);
@@ -124,24 +124,24 @@ final class ObjectPhysics {
             }
         }
         // ---- ground / platforms (0xEC14)
-        m.write8(0xcad4, 0xff);
-        m.write16(0xcad6, yi);
+        m.motion.testCarriersByte(0xff);
+        m.motion.testY(yi);
         d0 = groundProbe(m, o, (short) o.px(), yi);
-        boolean onPlatform = m.read16(0xcac2) == 0 && o.carried() != 0;
+        boolean onPlatform = m.motion.slopeDone() == 0 && o.carried() != 0;
         int mode; // 0 = 0xED4E, 1 = 0xEE20, 2 = 0xEE38, 3 = 0xED58
         if (onPlatform) {
-            yi = (short) (m.read16(0xcaca) - 1);
-            int saved = m.read16(0xcac8);
+            yi = (short) (m.motion.carrierTop() - 1);
+            int saved = m.motion.attributes();
             platformPush(m, o);
-            m.write16(0xcac8, saved);
-            m.write8(0xcad4, 0);
-            int savedD0 = m.read32(0xcad0);
-            int savedC8 = m.read16(0xcac8);
+            m.motion.attributes(saved);
+            m.motion.testCarriersByte(0);
+            int savedD0 = m.motion.carrierVy();
+            int savedC8 = m.motion.attributes();
             int g = groundProbe(m, o, (short) o.px(), yi);
-            m.write16(0xcac8, savedC8);
-            m.write32(0xcad0, savedD0);
+            m.motion.attributes(savedC8);
+            m.motion.carrierVy(savedD0);
             if ((g & 0xfffd) != 0) {
-                int d7 = o.vy() + 0xe400 + m.read32(0xcad0);
+                int d7 = o.vy() + 0xe400 + m.motion.carrierVy();
                 if (d7 < 0) {
                     d7 += o.y();
                     yi = snapBefore((short) (d7 >> 16), (short) o.boxY());
@@ -153,12 +153,12 @@ final class ObjectPhysics {
                 }
                 yf = d7 & 0xffff;
             }
-            d0 = m.read16(0xcac8);
+            d0 = m.motion.attributes();
             if (d0 == 0) {
                 mode = 1;
             } else if ((d0 & 0x40) != 0) {
                 int v = -o.vy();
-                if ((byte) m.read8(0x8269) < 0) {
+                if ((byte) m.screen.joystick() < 0) {
                     v -= 0x10000;
                     o.vy(v);
                     mode = 2;
@@ -246,7 +246,7 @@ final class ObjectPhysics {
     private static void platformPush(GameMemory m, Actor o) {
         int x = o.x() + o.carryX();
         int xi = (short) (x >> 16), xf = x & 0xffff;
-        m.write8(0xcad4, 0);
+        m.motion.testCarriersByte(0);
         int f = groundProbe(m, o, xi, (short) o.lastPy());
         if ((f & 0x21) != 0) {
             int d2 = o.vx() + o.carryX();
@@ -269,14 +269,14 @@ final class ObjectPhysics {
      * $CACC/$CAD0 = its velocity, +$6B set.
      */
     static int groundProbe(GameMemory m, Actor o, int x, int y) {
-        m.write16(0xcac8, 0);
-        m.write16(0xcaca, 0x7fff);
+        m.motion.attributes(0);
+        m.motion.carrierTop(0x7fff);
         int x0 = (short) (x + o.boxX());
         int y0 = (short) (y + o.boxY());
         int x1 = (short) (x0 + o.boxWidth());
         int y1 = (short) (y0 + o.boxHeight());
-        int rowBytes = m.read16(0x10a48);
-        int map = m.read32(0x10888), table = m.read32(0x10890);
+        int rowBytes = m.level.rowBytes();
+        int map = m.map.cells(), table = m.map.blocks();
         int a0 = map + (short) ((short) (x0 & 0xfff0) >> 3)
                 + (int) ((long) (((short) (y0 & 0xfff0) >> 4) & 0xffff) * rowBytes);
         if ((x1 & 15) != 0) {
@@ -308,22 +308,22 @@ final class ObjectPhysics {
             }
             d0 |= attr;
         }
-        m.write16(0xcac8, d0);
+        m.motion.attributes(d0);
         platforms(m, o);
-        return m.read16(0xcac8);
+        return m.motion.attributes();
     }
 
     private static void platforms(GameMemory m, Actor o) {
         if (o.carrierRef() != 0) {
             return;
         }
-        m.write32(0xcacc, 0);
-        m.write32(0xcad0, 0);
-        if ((short) o.pvy() < 0 || m.read16(0xcad4) == 0) {
+        m.motion.carrierVx(0);
+        m.motion.carrierVy(0);
+        if ((short) o.pvy() < 0 || m.motion.testCarriers() == 0) {
             return;
         }
-        m.write16(0xcad4, 0);
-        int x = (short) o.px(), y = w(m, 0xcad6);
+        m.motion.testCarriers(0);
+        int x = (short) o.px(), y = (short) m.motion.testY();
         if ((m.stix.solidity() & 2) != 0) {
             int dx = (short) (x - m.stix.px() - 0x14);
             if (dx <= 0 && (short) (dx + 0x28) >= 0) {
@@ -332,9 +332,9 @@ final class ObjectPhysics {
                     o.carried(0xff);
                     o.zone(0xff);
                     o.carrierRef(m.stix.address);
-                    m.write16(0xcaca, m.stix.py() + 1);
-                    m.write32(0xcacc, m.stix.vx());
-                    m.write32(0xcad0, m.stix.vy());
+                    m.motion.carrierTop(m.stix.py() + 1);
+                    m.motion.carrierVx(m.stix.vx());
+                    m.motion.carrierVy(m.stix.vy());
                     return;
                 }
             }
@@ -343,7 +343,7 @@ final class ObjectPhysics {
         int right = (short) (left + o.boxWidth());
         int feet = (short) (y + o.boxY() + o.boxHeight());
         Actor best = null;
-        int a6 = w(m, 0xcaca);
+        int a6 = (short) m.motion.carrierTop();
         for (int slot = Actors.BIG; ; slot += Actor.SIZE) {
             Actor p = m.actor(slot);
             int st = (short) p.state();
@@ -378,10 +378,10 @@ final class ObjectPhysics {
         }
         o.carrierRef(best == null ? 0 : best.address);
         if (best != null) {
-            m.write16(0xcaca, a6);
+            m.motion.carrierTop(a6);
             o.carried(0xff);
-            m.write32(0xcad0, best.vy());
-            m.write32(0xcacc, best.vx() + best.pushX());
+            m.motion.carrierVy(best.vy());
+            m.motion.carrierVx(best.vx() + best.pushX());
         }
     }
 
@@ -393,12 +393,12 @@ final class ObjectPhysics {
      * Sets +$64 (on the ground) in some cases.
      */
     static int slopeProbe(GameMemory m, Actor o, int x, int y) {
-        m.write16(0xcac4, y);
+        m.motion.probeY(y);
         int cx = (short) (x + o.boxX() + ((short) o.boxWidth() >> 1));
         int feet = (short) (y + o.boxY() + o.boxHeight());
-        int rowBytes = m.read16(0x10a48);
-        int table = m.read32(0x10890);
-        int a0 = m.read32(0x10888) + (short) ((short) (cx & 0xfff0) >> 3)
+        int rowBytes = m.level.rowBytes();
+        int table = m.map.blocks();
+        int a0 = m.map.cells() + (short) ((short) (cx & 0xfff0) >> 3)
                 + (int) ((long) (((short) feet >> 4) & 0xffff) * rowBytes);
         int d5 = cx, d6 = feet, d3 = 0;
         int d2 = m.read16(a0);
@@ -406,7 +406,7 @@ final class ObjectPhysics {
         boolean slope;
         int keep;
         if ((d1 & 0x10) != 0) {
-            if ((d1 & 2) != 0 && (short) o.pvy() >= 0 && (short) (m.read16(0xcac4) - d3) > 8) {
+            if ((d1 & 2) != 0 && (short) o.pvy() >= 0 && (short) (m.motion.probeY() - d3) > 8) {
                 keep = d1;
                 d6 |= 15;
                 d3 = d6;
@@ -445,7 +445,7 @@ final class ObjectPhysics {
             if (d3 > (short) d6) {
                 return d1 << 16;
             }
-            if ((d1 & 2) != 0 && (short) o.pvy() >= 0 && (short) (m.read16(0xcac4) - d3) > 8) {
+            if ((d1 & 2) != 0 && (short) o.pvy() >= 0 && (short) (m.motion.probeY() - d3) > 8) {
                 return d1 << 16;
             }
             o.landed(0xff);

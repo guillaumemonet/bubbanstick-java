@@ -19,7 +19,7 @@ import bubba.cpu.GameMemory;
  */
 final class HeroContacts {
 
-    private static final int HURT_KIND = 0xf774, LIST = 0x176c0;
+    private static final int LIST = 0x176c0;
 
     private HeroContacts() {
     }
@@ -31,10 +31,10 @@ final class HeroContacts {
     // ------------------------------------------------------------------ 0xF5F6
 
     static void contacts(GameMemory m) {
-        if (m.read8(0x10aba) != 0) {
+        if (m.status.dead() != 0) {
             return; // the tail calls 0xD850, which returns at once in that case
         }
-        m.write16(HURT_KIND, 0);
+        m.hurtKind.set(0);
         Bubba h = m.bubba;
         int x0 = (short) ((short) h.px() + (short) h.boxX());
         int y0 = (short) ((short) h.py() + (short) h.boxY());
@@ -64,22 +64,22 @@ final class HeroContacts {
                 collect(m, o);
             } else if ((f & 0x04) != 0) {
                 int kind = 0;
-                if (m.read8(0x1112f) != 0 && o.address == m.read32(0x11130) && m.read16(0xbda4) != 0x34) {
+                if (m.contacts.caught() != 0 && o.address == m.contacts.catcher() && m.heroState.state() != 0x34) {
                     kind = -2;
                 } else if (h.timer() != 0) {
                     continue;
-                } else if (m.read8(0x1112e) != 0 && o.address == m.read32(0x1112a)) {
+                } else if (m.contacts.guardActive() != 0 && o.address == m.contacts.guard()) {
                     kind = -1;
-                } else if (m.read16(HURT_KIND) != 0) {
+                } else if (m.hurtKind.get() != 0) {
                     continue;
                 } else {
                     kind = 2;
                 }
                 o.mark68(0xff);
-                m.write16(HURT_KIND, kind);
+                m.hurtKind.set(kind);
             }
         }
-        int kind = m.read16(HURT_KIND);
+        int kind = m.hurtKind.get();
         if (kind != 0) {
             hurt(m, kind);
         }
@@ -91,48 +91,48 @@ final class HeroContacts {
         if (kind <= 15) {
             int handler = m.read32(0xf6e2 + 4 * kind);
             int d2 = random(m);
-            int dir = direction((short) m.read16(0xf6e0), d2);
-            m.write16(0xf6e0, dir);
+            int dir = direction((short) m.bonusDirection.get(), d2);
+            m.bonusDirection.set(dir);
             int pan = dir < 0 ? -0x78 : 0xff74;
             int snd = (dir + 3) & 0xffff;
             switch (handler) {
                 case 0xf7d4 -> sound(m, snd, pan);
                 case 0xf776, 0xf77a, 0xf77e -> {
                     int k = handler == 0xf776 ? 1 : handler == 0xf77a ? 2 : 3;
-                    int i = w(m, 0x108a0);
-                    m.write16(0x108a0, i + 1);
-                    m.write8(0x108a2 + i, k);
+                    int i = (short) m.player.bonusCount();
+                    m.player.bonusCount(i + 1);
+                    m.player.bonus(i, k);
                     sound(m, 0xb, 0);
                 }
                 case 0xf794 -> {
                 }
                 case 0xf796 -> {
-                    m.write16(0x108c0, m.read16(0x108c0) + 1);
+                    m.player.collected(m.player.collected() + 1);
                     sound(m, 0x1d, 0);
                 }
                 case 0x85f0 -> {
-                    m.write16(0x10ab6, 1);
-                    m.write16(0x10ab8, m.read16(0x10ab8) + 1);
+                    m.status.energyChange(1);
+                    m.status.energySteps(m.status.energySteps() + 1);
                     sound(m, snd, pan);
                 }
                 case 0x8602 -> {
-                    m.write16(0x10abe, 0x1d);
+                    m.status.airDelay(0x1d);
                     sound(m, snd, pan);
                 }
                 case 0x860e -> {
-                    m.write16(0x10ab4, m.read16(0x10ab4) + 1);
+                    m.status.livesChange(m.status.livesChange() + 1);
                     sound(m, snd, pan);
                 }
                 case 0xf7a4 -> {
-                    m.write32(0x108ee, o.x());
-                    m.write32(0x108f2, o.y());
-                    m.write16(0x10b14, m.read16(0x10a42));
-                    m.write16(0x108f8, m.read16(0x10a54));
+                    m.checkPoint.x(o.x());
+                    m.checkPoint.y(o.y());
+                    m.clock.section(m.level.section());
+                    m.checkPoint.waterLevel(m.level.waterGoalPy());
                     sound(m, snd, pan);
                 }
                 case 0xf7c8 -> {
-                    m.write8(0x108e7, 0xff);
-                    m.write8(0x827f, 0xff);
+                    m.levelEnd.done(0xff);
+                    m.screen.bonusLevel(0xff);
                     sound(m, snd, pan);
                 }
                 default -> throw new IllegalStateException(String.format("bonus handler $%X", handler));
@@ -155,23 +155,23 @@ final class HeroContacts {
      */
     static int hurt(GameMemory m, int kind) {
         Bubba h = m.bubba;
-        if (m.read8(0x10aba) != 0) {
+        if (m.status.dead() != 0) {
             return NOT_HURT;
         }
         int d6 = (short) kind;
         if (d6 != -2) {
-            m.write16(0x10ab6, m.read16(0x10ab6) - 1);
-            if (m.read16(0x108be) == 1) {
-                m.write8(0xbda1, 0);
-                m.write16(0xbda2, 0x3e8);
+            m.status.energyChange(m.status.energyChange() - 1);
+            if (m.player.energy() == 1) {
+                m.heroState.scriptJoystick(0);
+                m.heroState.scriptTime(0x3e8);
             }
             int d2 = random(m);
-            int dir = direction((short) m.read16(0xd9c4), d2);
-            m.write16(0xd9c4, dir);
+            int dir = direction((short) m.hurtDirection.get(), d2);
+            m.hurtDirection.set(dir);
             Sound.play(m, (dir + 3) & 0xffff, 0, h);
         }
-        m.write16(0x10ac8, (m.read8(0x10899) & 0x80) != 0 ? 0x740 : 0x3a0);
-        int state = m.read16(0xbda4);
+        m.status.face((m.random.word(2) & 0x80) != 0 ? 0x740 : 0x3a0);
+        int state = m.heroState.state();
         if (d6 >= 0) {
             if (state == 0x14) {
                 d6 = 4;
@@ -185,26 +185,25 @@ final class HeroContacts {
         h.gestureCount(0);
         h.fireHeld(0x00ff);
         h.walking(0);
-        int a0 = 0xbda6;
         boolean clearVy = true, clearX = true;
         if (d6 == -2) {
-            h.subState(m.read8(0x11138) != 0 ? 0 : 4);
+            h.subState(m.contacts.swallowed() != 0 ? 0 : 4);
             d6 = 0x34;
-            m.write8(0x10aba, 0xff);
+            m.status.dead(0xff);
         } else if (state == 0x2e) {
             d6 = 0x30;
             clearVy = false;
         } else if (d6 >= 0) {
             h.subState(m.read16(0xd9a4 + d6));
-            m.write16(a0, m.read16(0xd9b4 + d6));
+            m.heroWork.wordAt(0, m.read16(0xd9b4 + d6));
             h.timer(0x23);
             d6 = 0x12;
             clearX = false;
         } else {
-            m.write16(a0 + 0x12, h.pvx());
-            int b = (byte) m.read8(0x1112e);
+            m.heroWork.wordAt(0x12, h.pvx());
+            int b = (byte) m.contacts.guardActive();
             if (b >= 0) {
-                m.write8(a0 + 0x12, b - 2);
+                m.heroWork.byteAt(0x12, b - 2);
             }
             d6 = 0x32;
         }
@@ -221,8 +220,8 @@ final class HeroContacts {
                 h.subState(0);
             }
         }
-        m.write16(a0 + 0x10, m.read16(0xbda4));
-        m.write16(0xbda4, d6);
+        m.heroWork.wordAt(0x10, m.heroState.state());
+        m.heroState.state(d6);
         int t = (m.read16(0xa04c + d6) + h.subState()) & 0xffff;
         h.frame(m.read16(0xa04c + 0x38 + (short) t));
         return t; // moveq (upper word 0), then move.w / add.w
@@ -238,10 +237,9 @@ final class HeroContacts {
     /** The two BCD bytes {@code low} and {@code high}, then $10ABD, added to the score. */
     private static void addScore(GameMemory m, int low, int high) {
         boolean x = false;
-        int[] src = {low, high, m.read8(0x10abd)};
-        int[] dst = {0x10ab2, 0x10ab1, 0x10ab0};
+        int[] src = {low, high, m.status.pointsHigh()};
         for (int i = 0; i < 3; i++) {
-            int s = src[i], d = m.read8(dst[i]);
+            int s = src[i], d = m.status.pointsDigits(2 - i);
             int t = (d & 0x0f) + (s & 0x0f) + (x ? 1 : 0);
             if (t > 9) {
                 t += 6;
@@ -251,7 +249,7 @@ final class HeroContacts {
             if (x) {
                 t -= 0xa0;
             }
-            m.write8(dst[i], t & 0xff);
+            m.status.pointsDigits(2 - i, t & 0xff);
         }
     }
 
@@ -262,8 +260,8 @@ final class HeroContacts {
 
     /** RNG step of $10894/$10898 (as in 0xF68A / 0xD87A); returns the new d2 word. */
     static int random(GameMemory m) {
-        Regs.random(m);
-        return (short) m.read16(Regs.RND + 2);
+        m.random.next();
+        return (short) m.random.word(1);
     }
 
     /** 0xF7E2: next pan step from the previous one v (-1, 0, 1) and a random word. */

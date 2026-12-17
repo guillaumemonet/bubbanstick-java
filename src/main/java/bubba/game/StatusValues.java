@@ -44,12 +44,12 @@ final class StatusValues {
     }
 
     private static void score(GameMemory m, int a6) {
-        if (m.read32(0x10ab0) == 0) {
+        if (m.status.points() == 0) {
             return;
         }
         boolean x = false;
         for (int i = 2; i >= 0; i--) { // abcd -(a0), -(a1)
-            int s = m.read8(0x10ab0 + i), d = m.read8(0x108b8 + i);
+            int s = m.status.pointsDigits(i), d = m.player.scoreDigits(i);
             int t = (d & 0x0f) + (s & 0x0f) + (x ? 1 : 0);
             if (t > 9) {
                 t += 6;
@@ -59,12 +59,12 @@ final class StatusValues {
             if (x) {
                 t -= 0xa0;
             }
-            m.write8(0x108b8 + i, t);
+            m.player.scoreDigits(i, t);
         }
-        m.write32(0x10ab0, 0);
+        m.status.points(0);
         int a2 = a6 + 0x1440;
         for (int i = 0; i < 3; i++) {
-            int v = m.read8(0x108b8 + i);
+            int v = m.player.scoreDigits(i);
             int lo = v & 15, hi = v - lo;
             glyph(m, 0x45fbc + hi + (hi >> 1), a2);
             glyph(m, 0x45fbc + lo * 24, a2 + 1);
@@ -73,7 +73,7 @@ final class StatusValues {
     }
 
     private static void energy(GameMemory m, int a6) {
-        int d0 = w(m, 0x10ab6);
+        int d0 = (short) m.status.energyChange();
         if (d0 == 0) {
             return;
         }
@@ -81,85 +81,85 @@ final class StatusValues {
         boolean draw = true;
         if (d0 < 0) {
             a1 = 0x45fa4;
-            d1 = (short) (m.read16(0x108be) + d0);
+            d1 = (short) (m.player.energy() + d0);
             d2 = d1;
             if (d1 <= 0) {
-                m.write16(0x10ac8, 0x1220);
-                m.write8(0x10aba, 0xff);
-                m.write16(0x10ab8, 0);
-                boolean last = w(m, 0x108bc) <= 0;
-                m.write8(0x10abb, last ? 0xff : 0);
+                m.status.face(0x1220);
+                m.status.dead(0xff);
+                m.status.energySteps(0);
+                boolean last = (short) m.player.lives() <= 0;
+                m.status.lastLife(last ? 0xff : 0);
                 if (!last) {
-                    m.write16(0x10ab4, 0xffff);
+                    m.status.livesChange(0xffff);
                 }
             }
         } else {
             a1 = 0x45f8c;
-            d2 = w(m, 0x108be);
+            d2 = (short) m.player.energy();
             d1 = (short) (d2 + d0);
             if (d1 > 6) {
-                m.write16(0x10ab8, 0);
+                m.status.energySteps(0);
                 draw = false;
             }
         }
         if (draw) {
-            m.write16(0x108be, d1);
+            m.player.energy(d1);
             int u = d2 & 0xffff;
             int a2 = a6 + 0x1478 + (u & 1) + 0x6c * (u >>> 1);
             glyph(m, a1, a2);
         }
-        int t = (short) (m.read16(0x10ab8) - 1);
-        m.write16(0x10ab8, t);
+        int t = (short) (m.status.energySteps() - 1);
+        m.status.energySteps(t);
         if (t <= 0) {
-            m.write16(0x10ab6, 0);
-            m.write16(0x10ab8, 0);
+            m.status.energyChange(0);
+            m.status.energySteps(0);
         }
     }
 
     private static void lives(GameMemory m, int a6) {
-        int d0 = m.read16(0x10ab4);
+        int d0 = m.status.livesChange();
         if (d0 == 0) {
             return;
         }
-        m.write16(0x10ab4, 0);
-        d0 = (short) (d0 + m.read16(0x108bc));
+        m.status.livesChange(0);
+        d0 = (short) (d0 + m.player.lives());
         if (d0 < 0) {
             return;
         }
         d0 = Math.min(d0, 9);
-        m.write16(0x108bc, d0);
+        m.player.lives(d0);
         glyph(m, 0x45fbc + 24 * d0, a6 + 0x1585);
     }
 
     private static void air(GameMemory m, int a6) {
         int src, d0;
-        if (m.read16(0x10abe) != 0) {
-            m.write16(0x10abe, m.read16(0x10abe) - 1);
-        } else if ((short) (m.bubba.py() - m.bubba.wordAt(0x76) + 0xc - m.read16(0x10a5e)) > 0) {
+        if (m.status.airDelay() != 0) {
+            m.status.airDelay(m.status.airDelay() - 1);
+        } else if ((short) (m.bubba.py() - m.bubba.wordAt(0x76) + 0xc - m.level.surfacePy()) > 0) {
             // under water: the gauge empties
-            int v = m.read16(0x10ac0);
+            int v = m.status.air();
             if (v == 0) {
                 if (m.bubba.timer() == 0) {
                     HeroContacts.hurt(m, 0); // drowned
                 }
                 return;
             }
-            m.write16(0x10ac0, v - 0x10);
+            m.status.air(v - 0x10);
             if ((v & 0xff) == 0) {
                 return;
             }
-            d0 = m.read8(0x10ac0);
+            d0 = m.status.airLines();
             src = 0x4e31c;
             copyRow(m, a6, src, d0);
             return;
         }
         // out of the water (or delay running): the gauge fills
-        if (w(m, 0x10ac0) >= 0x1d00) {
+        if ((short) m.status.air() >= 0x1d00) {
             return;
         }
-        d0 = m.read8(0x10ac0);
-        m.write8(0x10ac0, d0 + 1);
-        m.write8(0x10ac1, 0);
+        d0 = m.status.airLines();
+        m.status.airLines(d0 + 1);
+        m.status.airFraction(0);
         copyRow(m, a6, 0x4e14c, d0);
     }
 
@@ -167,7 +167,7 @@ final class StatusValues {
     private static void copyRow(GameMemory m, int a6, int src, int line) {
         int d0 = (line << 2) & 0xffff;
         int a1 = a6 + 0x15f8 + (short) d0;
-        d0 = ((d0 << 2) + m.read16(0x10ac6)) & 0xffff;
+        d0 = ((d0 << 2) + m.status.faceShown()) & 0xffff;
         int a0 = src + (short) d0;
         m.write32(a1, m.read32(a0));
         m.write32(a1 + 0x78, m.read32(a0 + 4));
@@ -176,24 +176,24 @@ final class StatusValues {
     }
 
     private static void gauge(GameMemory m, int a6) {
-        int want = m.read16(0x10ac8);
-        if (m.read16(0x10ac6) == want) {
-            int d0 = w(m, 0x10ac2);
+        int want = m.status.face();
+        if (m.status.faceShown() == want) {
+            int d0 = (short) m.status.faceTime();
             if (d0 <= 0) {
                 return;
             }
             d0--;
             if (d0 == 0) {
-                m.write16(0x10ac8, m.read16(0xbda4) == 0x14 ? 0xe80 : 0);
+                m.status.face(m.heroState.state() == 0x14 ? 0xe80 : 0);
             }
-            m.write16(0x10ac2, d0);
+            m.status.faceTime(d0);
             return;
         }
-        m.write16(0x10ac6, want);
-        m.write16(0x10ac2, want == 0xae0 ? 0x32 : 0);
+        m.status.faceShown(want);
+        m.status.faceTime(want == 0xae0 ? 0x32 : 0);
         int a0 = 0x4e14c + (short) want;
         int a1 = a6 + 0x15f8;
-        int level = m.read8(0x10ac0);
+        int level = m.status.airLines();
         int rows = level;
         for (int pass = 0; pass < 2; pass++) {
             if (rows > 29) {

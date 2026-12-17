@@ -30,23 +30,23 @@ final class Respawn {
     /** 0xCAEA: Bubba, the camera and the status back at the check point, objects reloaded. */
     static void checkPoint(GameMemory m) {
         bubba.world.Bubba h = m.bubba;
-        int dx = m.read32(0x108ee) - h.x();
+        int dx = m.checkPoint.x() - h.x();
         h.x(h.x() + dx);
-        m.write32(0xcada, h.x());
+        m.motion.lastX(h.x());
         m.camera.x(m.camera.x() + dx);
         int camX = m.camera.px();
         m.camera.lastPx(camX);
-        m.write16(0x828a, camX >>> 4);
-        int y = m.read32(0x108f2);
+        m.screen.column(camX >>> 4);
+        int y = m.checkPoint.y();
         h.y(y);
-        m.write32(0xcade, y);
+        m.motion.lastY(y);
         int camY = y - 0x900000;
         m.camera.y(camY);
         m.camera.lastPy(camY >>> 16);
-        m.write16(0x828c, (camY >>> 16 & 0xffff) >>> 4);
-        m.write32(0x828e, 0);
-        m.write16(0x8292, 0);
-        m.write32(0x8264, 0);
+        m.screen.row((camY >>> 16 & 0xffff) >>> 4);
+        m.screen.fineBoth(0);
+        m.screen.fineY(0);
+        m.screen.scroll(0);
         m.camera.vx(0);
         m.camera.dyLong(0);
         m.write16(0x51bc, 0);
@@ -66,29 +66,27 @@ final class Respawn {
         h.lastContacts(0);
         m.write8(0x8e26, 0xff);
         m.write8(0x8e2a, 0xff);
-        m.write32(0x10ac6, 0xffff0000);
-        m.write16(0x10ac0, 0x1d00);
-        m.write16(0x10a42, m.read16(0x10b14));
-        m.write16(0x10a54, m.read16(0x108f8));
-        m.write32(0x10a58, m.read32(0x10a50) != m.read32(0x10a54) ? 0x80000 : 0);
-        for (int i = 0; i < 14; i++) { // $10AD2-$10B09
-            m.write32(0x10ad2 + 4 * i, 0);
-        }
+        m.status.faceShownLong(0xffff0000);
+        m.status.air(0x1d00);
+        m.level.section(m.clock.section());
+        m.level.waterGoalPy(m.checkPoint.waterLevel());
+        m.level.waterSpeed(m.level.water() != m.level.waterGoal() ? 0x80000 : 0);
+        m.script.clear();
         m.cameraLimits.shake(0);
-        m.write16(0x1090e, 0);
-        m.write8(0x1112e, 0);
-        m.write8(0x1112f, 0);
-        m.write8(0x10a67, 0);
-        m.write16(0x10abe, 0);
+        m.cameraLimits.bubbaY(0);
+        m.contacts.guardActive(0);
+        m.contacts.caught(0);
+        m.level.push(0);
+        m.status.airDelay(0);
         m.levelCode.start(0x10b16 + (short) m.read16(0x10b16)); // the level's own init
-        if ((m.read8(0x8276) & 0x80) != 0 && m.read8(0x8279) == 0) {
-            m.write8(0x108e2, 0xff);
-            m.write8(0x108e3, 0xec);
+        if ((m.screen.music() & 0x80) != 0 && m.screen.musicKept() == 0) {
+            m.levelEnd.musicFade(0xff);
+            m.levelEnd.musicStep(0xec);
             m.write16(0xcc7c + 0x4c, 0);
             m.write32(0x5a72, 0xcc7c);
         }
-        m.write8(0x8279, 0);
-        m.write8(0x11139, 0xff);
+        m.screen.musicKept(0);
+        m.contacts.reload(0xff);
         loadObjects(m);
     }
 
@@ -160,7 +158,7 @@ final class Respawn {
 
     /** 0x103AA: triggers of types $B-$C and above $14 re-armed (bit 15 cleared). */
     static void rearm(GameMemory m) {
-        if (m.read8(0x11139) == 0) {
+        if (m.contacts.reload() == 0) {
             return;
         }
         for (int p = TRIGGERS + 4; ; p += 4) {
@@ -187,10 +185,17 @@ final class Respawn {
             forward(m, m.camera.px(), 2, 0x1a0);
         }
         m.write32(CURSOR_HIGH, m.read32(CURSOR_LOW) - 4);
-        int flag = vertical ? 0x8266 : 0x8264;
-        m.write16(flag, 1);
+        if (vertical) {
+            m.screen.scrollY(1);
+        } else {
+            m.screen.scrollX(1);
+        }
         ObjectLife.activate(m);   // 0xFEAA
-        m.write16(flag, 0);
+        if (vertical) {
+            m.screen.scrollY(0);
+        } else {
+            m.screen.scrollX(0);
+        }
     }
 
     /** 0x10184 / 0x101BC: cursors moved forward to camera - $40 and camera + span. */

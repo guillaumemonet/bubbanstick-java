@@ -9,9 +9,6 @@ import bubba.cpu.GameMemory;
  */
 final class Regs {
 
-    /** The random generator's state: two longs at $10894 / $10898. */
-    static final int RND = 0x10894;
-
     private Regs() {
     }
 
@@ -35,17 +32,8 @@ final class Regs {
         return (v & 0xffff0000) | (((w >>> 1) | (w << 15)) & 0xffff);
     }
 
-    /**
-     * One step of the generator, inlined in many routines: move.l (a0)+,d0 / move.l (a0),d1 /
-     * eor.w d0,d1 / ror.w #1,d1 / eor.w d1,d0 / swap d0 / move.l d0,(a0) / move.l d1,-(a0).
-     * Returns d0; d1 is the new long at $10894.
-     */
+    /** One step of the generator ({@link bubba.world.Random#next}), inlined in many routines. */
     static int random(GameMemory m) {
-        int d0 = m.read32(RND), d1 = m.read32(RND + 4);
-        d1 = rorw(sw(d1, d1 ^ d0));
-        d0 = swap(sw(d0, d0 ^ d1));
-        m.write32(RND + 4, d0);
-        m.write32(RND, d1);
-        return d0;
+        return m.random.next();
     }
 }

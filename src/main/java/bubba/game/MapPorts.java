@@ -26,7 +26,7 @@ public final class MapPorts {
 
     /** Joystick byte $8269 >= $40 (fire or second button): the map is left. */
     private static boolean pressed(GameMemory m) {
-        return m.read8(0x8269) >= 0x40;
+        return m.screen.joystick() >= 0x40;
     }
 
     /**
@@ -59,7 +59,7 @@ public final class MapPorts {
                 scrollTo(m, m.read16(0x4f0));
                 m.write8(0x1b80, 0);
                 state[0] = 2;
-                return secondLoop(m, state, m.read8(0x8271) == 0 ? 0x5dc : 0x64);
+                return secondLoop(m, state, m.screen.mapShort() == 0 ? 0x5dc : 0x64);
             }
             case 2 -> {
                 scrollStep(m);
@@ -111,18 +111,18 @@ public final class MapPorts {
         m.write16(CUSTOM + 0x96, 0x1e0);
         m.write16(CUSTOM + 0x9a, 0xc010);
         setCopperList(m, 0x61f3c);
-        setScreens(m, m.read32(0x8286) + 0xb200);
-        if (m.read8(0x108e6) != 0 && m.read8(0x8271) == 0) {
-            m.write8(0x108e2, 0xff);
-            m.write8(0x108e3, 0xfc);
+        setScreens(m, m.screen.screen2() + 0xb200);
+        if (m.levelEnd.mapMusic() != 0 && m.screen.mapShort() == 0) {
+            m.levelEnd.musicFade(0xff);
+            m.levelEnd.musicStep(0xfc);
         }
         clearScreens(m);
         m.write16(0xdff180, 0);
-        m.write8(0x826a, 0);
-        unpack(m, 0x46b7c, m.read32(0x8282));
-        unpack(m, 0x4891a, m.read32(0x8286));
-        unpack(m, 0x4b810, m.read32(0x1088c));
-        int data = m.read32(0x1088c);
+        m.screen.mapMark(0);
+        unpack(m, 0x46b7c, m.screen.screen1());
+        unpack(m, 0x4891a, m.screen.screen2());
+        unpack(m, 0x4b810, m.map.graphics());
+        int data = m.map.graphics();
         for (int i = 0; i < 16; i++) { // offsets -> pointers
             m.write32(0x4f2 + 4 * i, m.read32(data + 4 * i) + data);
         }
@@ -136,7 +136,7 @@ public final class MapPorts {
             m.write32(spriteBuffers + 4 * i, 0);
         }
         m.write8(0x1212, 0);
-        int stage = m.read16(0x7ef8);
+        int stage = m.stage.get();
         int n = stage == 0 ? 5 : 8;
         m.write16(0x1682, n);
         m.write16(0x1682 + 0x14, n);
@@ -181,7 +181,7 @@ public final class MapPorts {
         m.write32(0x2270, 0x1b90 + (short) (m.read16(TILES) * 0xe));
         int image = divu(m.read32(0x506) - m.read32(0x4fa), 0x18);
         for (int i = 0; i < 15; i++, image += 2) { // in picture 1
-            addTile(m, -(m.read32(0x8282) + 0x8000 - m.read32(0x1b82)), image, 0x2187);
+            addTile(m, -(m.screen.screen1() + 0x8000 - m.read32(0x1b82)), image, 0x2187);
         }
         scrollTo(m, 0);
         m.write8(0x1b80, 0xff);
@@ -199,17 +199,17 @@ public final class MapPorts {
         m.write8(0x1864 + 0xe, 0xff);
         m.write8(0x1864 + 0x54, 0xff);
         m.write8(0x1864 + 0x62, 0xff);
-        if (m.read8(0x8271) == 0) {
+        if (m.screen.mapShort() == 0) {
             // 0x90A: waits for $108E4 <= 0, loads map.np (0x6EF8) and starts it (0x1BADE, d0 = 5):
             // the music is played by the scene
-            m.write16(0x108e4, 0x100);
-            m.write8(0x108e6, 0xff);
+            m.levelEnd.musicPeriod(0x100);
+            m.levelEnd.mapMusic(0xff);
         }
         setCopperList(m, 0x6321c);
         m.write32(0x5a9e, 0x1aec); // the map's VBL interrupt: clears $826C
         m.write16(CUSTOM + 0x9a, 0xc010);
         m.write16(CUSTOM + 0x96, 0x83e0);
-        return m.read16(0x7ef8) == 0 ? 0x41 : 0xad;
+        return m.stage.get() == 0 ? 0x41 : 0xad;
     }
 
     /** The animated parts of a list of {@code count} 6-byte entries at {@code entries}. */
@@ -286,7 +286,7 @@ public final class MapPorts {
                     reg = (reg + 2) & 0xffff;
                 }
             }
-            int src = m.read32(0x8286) + 0x26;
+            int src = m.screen.screen2() + 0x26;
             for (int k = 0; k < colours; k++) {
                 m.write16(ptr, 0x194 + 2 * k);
                 m.write16(ptr + 2, m.read16(src + 2 * k));
@@ -309,7 +309,7 @@ public final class MapPorts {
         m.write16(ptr + 8, 0x9c);
         m.write16(ptr + 10, 0x8010);
         m.write32(ptr + 12, 0xfffffffe);
-        int src = m.read32(0x8282) + 0x14, dst = m.read32(0xe66) + 0x1e;
+        int src = m.screen.screen1() + 0x14, dst = m.read32(0xe66) + 0x1e;
         for (int k = 0; k < 7; k++) {
             m.write16(dst + 4 * k, m.read16(src + 2 * k));
         }
@@ -331,8 +331,8 @@ public final class MapPorts {
 
     /** $796C: both screens cleared ($3480 longs each; pointers at $8282 / $8286). */
     static void clearScreens(GameMemory m) {
-        int screen1 = m.read32(0x8282); // movem.l L_08282(pc): shown 2 bytes too low by the disassembler
-        int screen2 = m.read32(0x8286);
+        int screen1 = m.screen.screen1(); // movem.l L_08282(pc): shown 2 bytes too low by the disassembler
+        int screen2 = m.screen.screen2();
         for (int i = 0; i < 0x3480; i++) {
             m.write32(screen1 + 4 * i, 0);
             m.write32(screen2 + 4 * i, 0);
@@ -371,7 +371,7 @@ public final class MapPorts {
      */
     static int copperSplits(GameMemory m) {
         int ptr = 0x632c8;
-        int src1 = m.read32(0x8282), src2 = m.read32(0x8286);
+        int src1 = m.screen.screen1(), src2 = m.screen.screen2();
         int count1 = m.read16(src1), line1 = m.read16(src1 + 2);
         src1 += 4;
         int count2 = m.read16(src2), line2 = m.read16(src2 + 2);
@@ -474,7 +474,7 @@ public final class MapPorts {
         do {
             if (counter == 6) {
                 counter = 3;
-                if (m.read16(0x7ef8) != 3) {
+                if (m.stage.get() != 3) {
                     counter = 2;
                     rec = 0x176c;
                     frames += 0x850;
@@ -798,7 +798,7 @@ public final class MapPorts {
      * $1A30 are moved into the copper list ($1214) then cleared.
      */
     static void lastStage(GameMemory m) {
-        int stage = m.read16(0x7ef8);
+        int stage = m.stage.get();
         if ((short) stage - 3 <= 0) {
             return;
         }

@@ -153,7 +153,7 @@ public final class LevelScene implements Scene {
         if (!running) {
             if (emu.lives() < 0) {
                 game.scenes().set(new TitleScene()); // game over
-            } else if (emu.ram.read8(0x108e9) != 0) {
+            } else if (emu.ram.levelEnd.gameOver() != 0) {
                 game.scenes().set(new EndingScene()); // code 0x3F82: the end of the game
             } else {
                 // the map, then the next stage (stage loop 0x3970: map 0x532 before each stage)
@@ -220,7 +220,7 @@ public final class LevelScene implements Scene {
         g.clipRect(0, water, VIEW_W, VIEW_H - water);
         g.setColor(new Color(pal[0]));
         g.fillRect(0, water, VIEW_W, VIEW_H - water);
-        int phase = emu.viewY() - emu.ram.read16(0x10b0a);
+        int phase = emu.viewY() - emu.ram.clock.frames();
         for (int y = water; y < VIEW_H; y++) {
             int k = (y + phase) & 31;
             int sy = Math.max(0, y + SWELL_Y[k]), dx = -SWELL_X[k];
@@ -334,6 +334,6 @@ public final class LevelScene implements Scene {
         g.setColor(Color.CYAN);
         g.drawRect(hx + (short) h.boxX(), hy + (short) h.boxY(),
                 (short) h.boxWidth(), (short) h.boxHeight());
-        g.drawString(String.format("etat %d image %d  objets %d", m.read16(0xbda4), h.frame(), n), 2, 10);
+        g.drawString(String.format("etat %d image %d  objets %d", m.heroState.state(), h.frame(), n), 2, 10);
     }
 }

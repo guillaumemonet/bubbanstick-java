@@ -6,8 +6,27 @@ import bubba.world.Actors;
 import bubba.world.Bubba;
 import bubba.world.Camera;
 import bubba.world.CameraLimits;
+import bubba.world.CheckPoint;
+import bubba.world.Contacts;
+import bubba.world.Fade;
+import bubba.world.HeroPicture;
+import bubba.world.HeroState;
+import bubba.world.HeroWork;
+import bubba.world.Keyboard;
+import bubba.world.LevelClock;
+import bubba.world.LevelEnd;
+import bubba.world.LevelState;
+import bubba.world.MapTables;
+import bubba.world.Motion;
+import bubba.world.Player;
+import bubba.world.Random;
 import bubba.world.Record;
+import bubba.world.Screen;
+import bubba.world.ScriptVariables;
+import bubba.world.Status;
 import bubba.world.Stix;
+import bubba.world.StixBox;
+import bubba.world.Variable;
 
 /**
  * The game's address space, rebuilt like the original: decrunched code hunk at 0, chip hunk at
@@ -30,6 +49,40 @@ public final class GameMemory {
     public final Stix stix = actors.stix;
     public final Camera camera = actors.camera;
     public final CameraLimits cameraLimits = actors.cameraLimits;
+    public final Fade fade = actors.fade;
+    public final Keyboard keyboard = actors.keyboard;
+    public final Screen screen = actors.screen;
+    public final HeroState heroState = actors.heroState;
+    public final HeroWork heroWork = actors.heroWork;
+    public final StixBox stixBox = actors.stixBox;
+    public final Motion motion = actors.motion;
+    public final MapTables map = actors.map;
+    public final Random random = actors.random;
+    public final Player player = actors.player;
+    public final HeroPicture heroPicture = actors.heroPicture;
+    public final LevelEnd levelEnd = actors.levelEnd;
+    public final CheckPoint checkPoint = actors.checkPoint;
+    public final LevelState level = actors.level;
+    public final Status status = actors.status;
+    public final ScriptVariables script = actors.script;
+    public final LevelClock clock = actors.clock;
+    public final Contacts contacts = actors.contacts;
+    /** Index of the stage, 0-4. */
+    public final Variable stage = actors.stage;
+    /** The object Stix is stuck in. */
+    public final Variable stixCarrier = actors.stixCarrier;
+    /** Last direction drawn when Bubba is held. */
+    public final Variable joyDirection = actors.joyDirection;
+    /** Last sound drawn when Bubba is hurt. */
+    public final Variable hurtDirection = actors.hurtDirection;
+    /** Last sound drawn for a bonus. */
+    public final Variable bonusDirection = actors.bonusDirection;
+    /** A big object has just jumped. */
+    public final Variable bigJumped = actors.bigJumped;
+    /** How Bubba is hurt in this frame (0 = not). */
+    public final Variable hurtKind = actors.hurtKind;
+    /** Speed of the sliding blocks, 16.16. */
+    public final Variable slideSpeed = actors.slideSpeed;
 
     /** The routines of the level loaded, which its data names by address. */
     public bubba.world.LevelCode levelCode;

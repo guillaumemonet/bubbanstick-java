@@ -54,9 +54,9 @@ The remake deliberately fixes these bugs of the original:
 | Thrown Stix killing an enemy that has no "hurt" animation (routine `$C1D6`, called by `$BEA8`) | Stix's address is lost (register `a0` overwritten by `$DC90`): the impact effect is created at a meaningless position and is not seen where Stix hit | the impact effect is shown where Stix hit |
 
 **Still to do**:
-- Bubba, Stix, the objects and the camera are Java objects; the global
-  variables, the object lists and the particles are still in the game's memory, laid out as in
-  the original.
+- Bubba, Stix, the objects, the camera and the global variables (score, energy, water, state of
+  the level...) are Java objects; the object lists, the particles, the triggers and a few
+  variables of single levels are still in the game's memory, laid out as in the original.
 
 ## Playing
 

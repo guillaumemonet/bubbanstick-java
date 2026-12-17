@@ -14,7 +14,7 @@ import bubba.cpu.GameMemory;
  */
 final class BigObjects {
 
-    private static final int LIST = 0x17596, JUMPED = 0xdc8e;
+    private static final int LIST = 0x17596;
 
     private BigObjects() {
     }
@@ -33,12 +33,12 @@ final class BigObjects {
         } else {
             while (true) {
                 o.phase(o.phase() + 2);
-                m.write8(JUMPED, 0);
+                m.bigJumped.set(0);
                 if (o.behaviour() <= 0) {
                     break;
                 }
                 BehaviourPort.engineBig(m, o);
-                if (m.read8(JUMPED) == 0) {
+                if (m.bigJumped.get() == 0) {
                     break;
                 }
                 int f = o.triggerFlags();

@@ -94,7 +94,7 @@ final class StixPort {
     /** 0xBF18 / 0xBF1C: stuck in the ground (d1 = 7: start of the animation, 0: end). */
     private static void stick(St s, int d1) {
         GameMemory m = s.m;
-        m.write32(0xbf14, m.stix.target());
+        m.stixCarrier.set(m.stix.target());
         m.stix.phaseState(0xc);
         int d0 = 0xc0000;
         int a2 = 0xbfb4;
@@ -130,7 +130,7 @@ final class StixPort {
         }
         s.flag(1, true);
         m.stix.flags(m.stix.flags() | 0x82);
-        Actor carrier = m.actor(m.read32(0xbf14));
+        Actor carrier = m.actor(m.stixCarrier.get());
         if (!carrier.exists()) {
             return;
         }
@@ -153,7 +153,7 @@ final class StixPort {
     private static void endStuck(St s) {
         GameMemory m = s.m;
         s.sound(0xb);
-        Actor carrier = m.actor(m.read32(0xbf14));
+        Actor carrier = m.actor(m.stixCarrier.get());
         if (carrier.exists()) {
             carrier.stuckByStix(0);
         }
@@ -172,7 +172,7 @@ final class StixPort {
             return;
         }
         m.stix.target(Stix.ADDRESS + 0x28);
-        m.write8(0xbdd7, 0xff);
+        m.stixBox.longBox(0xff);
         m.stix.phaseState(0);
         flying(s);
     }
@@ -253,21 +253,21 @@ final class StixPort {
         int d0 = (short) (m.stix.px() - m.bubba.px());
         int d1 = (short) (m.stix.py() - hy);
         int ax = (short) Math.abs(d0), ay = (short) Math.abs(d1);
-        if (ax <= 0x10 && ay <= 0x18 && m.read16(0xbda4) != 0x34) {
+        if (ax <= 0x10 && ay <= 0x18 && m.heroState.state() != 0x34) {
             m.bubba.holdsStix(0xff);
             s.flag(2, false);
             return;
         }
-        if ((short) (m.read16(0xbdd2) ^ d0) < 0) { // previous dx / dy ($BDD2 / $BDD4)
+        if ((short) (m.stixBox.lastDx() ^ d0) < 0) { // previous dx / dy ($BDD2 / $BDD4)
             int v = m.stix.vx();
             m.stix.vx(v - (v >> 2));
         }
-        if ((short) (m.read16(0xbdd4) ^ d1) < 0) {
+        if ((short) (m.stixBox.lastDy() ^ d1) < 0) {
             int v = m.stix.vy() >> 1;
             m.stix.vy(v - (v >> 2));
         }
-        m.write16(0xbdd2, d0);
-        m.write16(0xbdd4, d1);
+        m.stixBox.lastDx(d0);
+        m.stixBox.lastDy(d1);
         int vx = (d0 < 0 ? 0x10000 : -0x10000) + m.stix.vx();
         if (vx < 0) {
             if (vx < 0xfff40000) {
@@ -333,7 +333,7 @@ final class StixPort {
                 return;
             }
         } else {
-            if (m.read16(0x7ef8) != 2 && m.read16(0xbda4) == 0x26) {
+            if (m.stage.get() != 2 && m.heroState.state() == 0x26) {
                 stick(s, 7);
                 return;
             }
@@ -386,28 +386,29 @@ final class StixPort {
             return;
         }
         int x0 = x - 4, y0 = y - 4, x1 = x + 4, y1 = y + 4;
-        if (m.read8(0xbdd7) != 0) {
+        if (m.stixBox.longBox() != 0) {
             if ((m.bubba.facingLeft() & 0x80) != 0) {
                 x1 += 0x18;
             } else {
                 x0 -= 0x18;
             }
         }
-        m.write16(0xbdca, x0);
-        m.write16(0xbdcc, y0);
-        m.write16(0xbdce, x1);
-        m.write16(0xbdd0, y1);
+        m.stixBox.left(x0);
+        m.stixBox.top(y0);
+        m.stixBox.right(x1);
+        m.stixBox.bottom(y1);
         if ((short) s.m.stix.phaseState() < 4) {
             // the map: block attribute under Stix
-            int a3 = m.read32(0x10888);
-            int d3 = ((short) y >> 4 & 0xffff) * m.read16(0x10a48);
+            int a3 = m.map.cells();
+            int d3 = ((short) y >> 4 & 0xffff) * m.level.rowBytes();
             d3 = (d3 & 0xffff0000) | ((d3 + 2 * ((short) x >> 4)) & 0xffff);
             d3 = (d3 & 0xffff0000) | m.read16(a3 + d3);
-            d3 = (d3 & 0xffff0000) | m.read16(m.read32(0x10890) + d3);
+            d3 = (d3 & 0xffff0000) | m.read16(m.map.blocks() + d3);
             boolean wall = (d3 & 0x11) != 0;
             if (!wall) {
                 // solid objects against the box
-                int d0 = s.w(0xbdca), d1 = s.w(0xbdcc), d2 = s.w(0xbdce), b3 = s.w(0xbdd0);
+                int d0 = (short) s.m.stixBox.left(), d1 = (short) s.m.stixBox.top();
+                int d2 = (short) s.m.stixBox.right(), b3 = (short) s.m.stixBox.bottom();
                 int n = m.read16(0x1767a);
                 for (int i = 0; i < n; i++) {
                     Actor o = m.actor(m.read32(0x1767c + 4 * i));
@@ -432,7 +433,7 @@ final class StixPort {
                 }
             }
             if (wall) {
-                m.write8(0xbdd6, 0xff);
+                m.stixBox.hit(0xff);
                 s.sound(6);
                 m.stix.phaseState(8);
                 m.stix.vx(-m.stix.vx());
@@ -447,16 +448,16 @@ final class StixPort {
     private static void enemies(St s) {
         GameMemory m = s.m;
         int x = (short) m.stix.px(), y = (short) m.stix.py();
-        int n = m.read16(0xbda4) == 0x34 ? 0 : m.read16(0x17514);
+        int n = m.heroState.state() == 0x34 ? 0 : m.read16(0x17514);
         for (int i = 0; i < n; i++) {
             Actor o = m.actor(m.read32(0x17516 + 4 * i));
             if (o.strength() != 0 && o.timer() == 0 && inside(o, x - 0xc, y - 4, x + 0xc, y + 4)) {
                 hit(s, o);
             }
         }
-        if (m.read8(0xbdd6) != 0) {
+        if (m.stixBox.hit() != 0) {
             ObjectLoop.effect(m, m.stix, 0x18);
-            m.write8(0xbdd6, 0);
+            m.stixBox.hit(0);
         }
     }
 
@@ -479,7 +480,7 @@ final class StixPort {
      */
     private static void hit(St s, Actor o) {
         GameMemory m = s.m;
-        m.write8(0xbdd6, 0xff);
+        m.stixBox.hit(0xff);
         int k = (m.stix.direction() << 2) & 0xffff;
         int vx = m.read16(0xc196 + (short) k) << 16, vy = m.read16(0xc198 + (short) k) << 16;
         m.stix.vx(vx);

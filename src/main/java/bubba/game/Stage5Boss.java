@@ -21,10 +21,8 @@ import bubba.entity.natives.NativeContext;
  */
 final class Stage5Boss {
 
-    private static final int P0 = 0x10aea, P1 = 0x10aee, P2 = 0x10af2, P3 = 0x10af6, P4 = 0x10afa,
-            BRAIN = 0x10afe, PHASE = 0x10ad6;
-    /** The sequencer counter. */
-    private static final int SEQUENCER = 0x10ada;
+    /** The objects of the boss in {@link bubba.world.ScriptVariables#object}. */
+    private static final int P0 = 0, P1 = 1, P2 = 2, P3 = 3, P4 = 4, BRAIN = 5;
     /** The boss energy (byte, in the brain). */
     private static final int ENERGY = 0x9d;
     /** The fields given a script: animation +$C, behaviour +$10. */
@@ -37,7 +35,7 @@ final class Stage5Boss {
         r.action(0x12356, (m, o) -> endOfGame(m));
         r.particle(0x12414, (m, p) -> { // x + random -8..7, no callback
             random(m);
-            m.write16(p + 0x38, m.read16(p + 0x38) + (m.read32(RND) & 0xf) - 8);
+            m.write16(p + 0x38, m.read16(p + 0x38) + (m.random.first() & 0xf) - 8);
             m.write32(p + 2, 0);
         });
         r.particle(0x124d2, (m, p) -> nearPart1(m, p, 0x1e));
@@ -51,7 +49,7 @@ final class Stage5Boss {
         r.action(0x14be0, (m, o) -> atPart1(m, o, 0x22));
         r.script(0x14c36, (c, o, next) -> { // on part 1 (left or right of it), or the script waits
             boolean left = (part(c.ram, P1).facing() & 0x80) != 0;
-            if ((c.ram.read8(0x10ad4) & 0x80) == 0) {
+            if ((c.ram.script.clockHigh() & 0x80) == 0) {
                 return left ? 0x14c2c : 0x14c22;
             }
             atPart1(c.ram, o, left ? -0xf5 : 0x22);
@@ -70,7 +68,7 @@ final class Stage5Boss {
             r.action(a, (m, o) -> o.var2Byte(brainBeaten(m) ? 0xff : 0));
         }
         r.action(0x16618, (m, o) -> o.varByte(brainBeaten(m) ? 0xff : 0));
-        r.action(0x1529c, (m, o) -> m.write8(PHASE, o.landed()));
+        r.action(0x1529c, (m, o) -> m.script.left(o.landed()));
         r.action(0x15440, (m, o) -> { // y speed -(4 - n), n (+$44) counting up
             int n = o.varByte();
             o.varByte(n + 1);
@@ -117,12 +115,12 @@ final class Stage5Boss {
         r.action(0x16460, (m, o) -> setScript(m, P4, ANIMATION, 0x1646e));
         r.action(0x16ab8, (m, o) -> o.facing(part(m, P1).facing()));
         r.action(0x16ad0, (m, o) -> { // the position kept
-            m.write16(0x10ade, o.px());
-            m.write16(0x10ae0, o.py());
+            m.script.savedPx(o.px());
+            m.script.savedPy(o.py());
         });
         r.action(0x16c34, (m, o) -> { // and given back
-            o.px(m.read16(0x10ade));
-            o.py(m.read16(0x10ae0));
+            o.px(m.script.savedPx());
+            o.py(m.script.savedPy());
         });
     }
 
@@ -134,7 +132,7 @@ final class Stage5Boss {
      */
     private static int sequencer(NativeContext c, Actor o, int next) {
         GameMemory m = c.ram;
-        switch ((short) m.read16(SEQUENCER) >> 2) {
+        switch ((short) m.script.step() >> 2) {
             case 0 -> {
             }
             case 1 -> { // $14EA4
@@ -207,40 +205,40 @@ final class Stage5Boss {
                 return 0x16c70;
             }
             case 18 -> belowPart0(m, P4); // $1505A
-            default -> throw new IllegalStateException("boss sequence " + m.read16(SEQUENCER));
+            default -> throw new IllegalStateException("boss sequence " + m.script.step());
         }
         return next;
     }
 
     /** The generator of $148E2 / $161DE / $16202, as four words; returns the first. */
     private static int drawRandomWord(GameMemory g) {
-        int d0 = g.read16(RND), d1 = g.read16(RND + 2), d2 = g.read16(RND + 4), d3 = g.read16(RND + 6);
+        int d0 = g.random.word(0), d1 = g.random.word(1), d2 = g.random.word(2), d3 = g.random.word(3);
         d1 ^= d0;
         d2 ^= d1;
         d3 = rorw(d3 ^ d2);
         d0 ^= d3;
-        g.write16(RND, d0);
-        g.write16(RND + 2, d1 - d3);
-        g.write16(RND + 4, d2 + d0);
-        g.write16(RND + 6, d3);
+        g.random.word(0, d0);
+        g.random.word(1, d1 - d3);
+        g.random.word(2, d2 + d0);
+        g.random.word(3, d3);
         return d0;
     }
 
     // ------------------------------------------------------------------ helpers
 
-    /** The part whose address is kept at {@code ptr}. */
-    private static Actor part(GameMemory g, int ptr) {
-        return g.actor(g.read32(ptr));
+    /** The part of this number. */
+    private static Actor part(GameMemory g, int index) {
+        return g.actor(g.script.object(index));
     }
 
-    /** The part at {@code ptr}: its script field {@code off} = script. */
-    private static void setScript(GameMemory g, int ptr, int off, int script) {
-        part(g, ptr).longAt(off, script);
+    /** The part at {@code index}: its script field {@code off} = script. */
+    private static void setScript(GameMemory g, int index, int off, int script) {
+        part(g, index).longAt(off, script);
     }
 
     /** 0x14E9C. */
     private static void resetSequencer(GameMemory g) {
-        g.write16(SEQUENCER, 0);
+        g.script.step(0);
     }
 
     /** Part 0's script +$10 and part 4's, their +$4E / +$4C cleared, the sequencer reset. */
@@ -287,16 +285,16 @@ final class Stage5Boss {
 
     /** $12356. */
     private static void endOfGame(GameMemory g) {
-        g.write8(0x108e9, 0xff);
-        g.write8(0xbda1, 0);
-        g.write16(0xbda2, 1000);
+        g.levelEnd.gameOver(0xff);
+        g.heroState.scriptJoystick(0);
+        g.heroState.scriptTime(1000);
     }
 
     /** $1380E: $10A60 = $40, $10A62 = the word $12D58, $1089C = the long $12D5A. */
     private static void restoreSavedPosition(GameMemory g) {
-        g.write16(0x10a60, 0x40);
-        g.write16(0x10a62, g.read16(0x12d58));
-        g.write32(0x1089c, g.read32(0x12d5a));
+        g.level.blockRange(0x40);
+        g.level.blockStep(g.read16(0x12d58));
+        g.slideSpeed.set(g.read32(0x12d5a));
     }
 
     /** $148E2: one time in 5, a new object $9A-$9D (in turn), the script waiting at $14930. */
@@ -315,7 +313,7 @@ final class Stage5Boss {
     private static void newRandomFrame(GameMemory g, Actor obj) {
         random(g);
         int current = obj.var();
-        int frame = g.read32(RND) & 6;
+        int frame = g.random.first() & 6;
         while (frame == 0 || frame == current) {
             frame = (frame - 6) & 6;
         }
@@ -326,7 +324,7 @@ final class Stage5Boss {
     /** $14B44 / $14B82: random speed, x 5 to 8.75 (to the left when side < 0), y up 4 to 5.9. */
     private static void leap(GameMemory g, Actor obj, int side) {
         obj.vx(side * ((random(g) & 0x3c000) + 0x50000));
-        obj.vy(-((g.read32(RND) & 0x1f000) + 0x40000));
+        obj.vy(-((g.random.first() & 0x1f000) + 0x40000));
     }
 
     /**
@@ -337,7 +335,7 @@ final class Stage5Boss {
         Actor part1 = part(g, P1);
         g.write16(p + 0x38, part1.px() + dx);
         g.write16(p + 0x3c, part1.py() - 18);
-        if ((g.read8(0x10ad4) & 0x80) == 0) {
+        if ((g.script.clockHigh() & 0x80) == 0) {
             g.write16(p + 0x40, 0);
             g.write32(p + 0x14, 0x16db4);
             g.write32(p + 2, 0);
@@ -358,13 +356,13 @@ final class Stage5Boss {
      */
     private static void gatherOnPart0(GameMemory g, Actor obj) {
         obj.animation(0x154b2);
-        g.write16(SEQUENCER, 0x48);
-        Actor part0 = g.actor(g.read32(P0));
+        g.script.step(0x48);
+        Actor part0 = part(g, P0);
         part0.animation(0x14f2e);
         part0.behaviour(0x14f6e);
         int x = part0.px();
         for (int i = 0; i < 4; i++) {
-            Actor part = g.actor(g.read32(P1 + 4 * i));
+            Actor part = part(g, P1 + i);
             part.sprite(g.read16(0x14f12 + 2 * i));
             part.px(x);
             part.py(part.py() + 0x1e);
@@ -372,9 +370,9 @@ final class Stage5Boss {
         }
     }
 
-    /** $1505A / $16628: the part at {@code ptr} 32 lines below part 0. */
-    private static void belowPart0(GameMemory g, int ptr) {
-        moveY(part(g, ptr), part(g, P0).y() + 0x200000);
+    /** $1505A / $16628: the part at {@code index} 32 lines below part 0. */
+    private static void belowPart0(GameMemory g, int index) {
+        moveY(part(g, index), part(g, P0).y() + 0x200000);
     }
 
     /** $15146...: the brain's energy is $6C or below. */
@@ -385,8 +383,8 @@ final class Stage5Boss {
     /** $154D0 / $154E4 / $15506: {@code parts} to the x of the part {@code on}, the column, then $155EE. */
     private static int arrange(GameMemory g, Actor obj, int next, int on, int... parts) {
         int x = part(g, on).x();
-        for (int ptr : parts) {
-            moveX(part(g, ptr), x);
+        for (int index : parts) {
+            moveX(part(g, index), x);
         }
         stackParts(g, obj);
         return hitSparks(g, obj, next);
@@ -470,9 +468,9 @@ final class Stage5Boss {
     /** $159EC: the phase: 3 when the brain is beaten, 2 when the object is in one of the x ranges. */
     private static void choosePhase(GameMemory g, Actor obj) {
         if (brainBeaten(g)) {
-            g.write8(PHASE, 3);
+            g.script.left(3);
         } else if (inXRange(g, obj.px())) {
-            g.write8(PHASE, 2);
+            g.script.left(2);
         }
     }
 
@@ -493,8 +491,8 @@ final class Stage5Boss {
     /** $15C74: parts 0-2 move by part 4's y speed. */
     private static void followPart4Y(GameMemory g) {
         int speed = part(g, P4).vy();
-        for (int ptr : new int[]{P0, P1, P2}) {
-            Actor part = part(g, ptr);
+        for (int index : new int[]{P0, P1, P2}) {
+            Actor part = part(g, index);
             part.vy(speed);
             part.y(part.y() + speed);
         }
@@ -504,7 +502,7 @@ final class Stage5Boss {
     private static void stopAllParts(GameMemory g, Actor obj) {
         obj.animation(0);
         for (int i = 0; i < 5; i++) {
-            Actor part = g.actor(g.read32(P0 + 4 * i));
+            Actor part = part(g, P0 + i);
             part.animation(0x16c64);
             part.behaviour(0);
         }

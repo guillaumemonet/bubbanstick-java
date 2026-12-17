@@ -28,23 +28,23 @@ public final class LevelMemory {
     public static void build(GameMemory ram, byte[] info, int[] rawMap) {
         int width = u16(info, 0), height = u16(info, 2);
         // level variables (0x65BA)
-        ram.write16(0x10a54, u16(info, 0x4a));
-        ram.write16(0x10a5e, u16(info, 0x4a));
-        ram.write32(0x10a50, u16(info, 0x4a) << 16);
-        ram.write16(0x10a58, 0);
-        ram.write16(0x10a5c, 0);
-        ram.write32(0x10a4a, (width << 16) | height);
-        ram.write16(0x10a4e, width * height);
-        ram.write16(0x10a48, width * 2);
-        ram.write16(0x10a46, height);
+        ram.level.waterGoalPy(u16(info, 0x4a));
+        ram.level.surfacePy(u16(info, 0x4a));
+        ram.level.water(u16(info, 0x4a) << 16);
+        ram.level.waterSpeedPx(0);
+        ram.level.waterMoveWord(0);
+        ram.level.dimensions((width << 16) | height);
+        ram.level.cellCount(width * height);
+        ram.level.rowBytes(width * 2);
+        ram.level.rows(height);
         // L_1113A = C_000D0 (code 0x6C18) and the protection key written at boot (code 0x38EE):
         // some object scripts check (L_1113A)+$4098 == $38891291 and sabotage themselves otherwise
-        ram.write32(0x1113a, 0x60000 + 0xd0);
+        ram.contacts.protection(0x60000 + 0xd0);
         ram.write32(0x60000 + 0x4168, 0x38891291);
         ram.write32(0xf4, 0x38891291);
-        ram.write32(0x1088c, BLOCK_GFX);
-        ram.write32(0x10890, BLOCK_TABLE);
-        ram.write32(0x10888, MAP);
+        ram.map.graphics(BLOCK_GFX);
+        ram.map.blocks(BLOCK_TABLE);
+        ram.map.cells(MAP);
 
         // block table (0x6A62)
         int count = u16(info, 4);
@@ -86,9 +86,9 @@ public final class LevelMemory {
 
         // graphics pointer overrides (0x6AEE)
         int columns = u16(info, 0x0a) >> 2;
-        ram.write16(0x10a60, u16(info, 0x0a));
-        ram.write16(0x10a62, u16(info, 0x0c));
-        ram.write16(0x10a64, 0);
+        ram.level.blockRange(u16(info, 0x0a));
+        ram.level.blockStep(u16(info, 0x0c));
+        ram.level.blockPhase(0);
         int p = u16(info, 0xe2);
         while (p + 2 <= info.length) {
             int b = (short) u16(info, p);

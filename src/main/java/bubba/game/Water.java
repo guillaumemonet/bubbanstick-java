@@ -16,15 +16,15 @@ public final class Water {
 
     /** True when the level has water (code 0x6844: add.w / bmi). */
     public static boolean present(GameMemory m) {
-        return (short) (m.read16(0x10a5e) << 1) >= 0;
+        return (short) (m.level.surfacePy() << 1) >= 0;
     }
 
     /** One VBL of the water. */
     public static void vbl(GameMemory m) {
         int d7 = 0;
-        long d2 = (long) m.read32(0x10a50) - m.read32(0x10a54);
+        long d2 = (long) m.level.water() - m.level.waterGoal();
         if ((int) d2 != 0) {
-            int d0 = m.read32(0x10a58);
+            int d0 = m.level.waterSpeed();
             boolean reached;
             if ((int) d2 > 0) { // sub.l / ble: signed
                 reached = (long) (int) d2 - d0 <= 0;
@@ -37,20 +37,20 @@ public final class Water {
                 reached = (int) d2 + d0 >= 0;
             }
             if (reached) {
-                m.write32(0x10a50, m.read32(0x10a54));
+                m.level.water(m.level.waterGoal());
                 d7 = 0;
             } else {
-                m.write32(0x10a50, m.read32(0x10a50) + d0);
+                m.level.water(m.level.water() + d0);
             }
-            m.write16(0x10a5e, m.read16(0x10a50));
+            m.level.surfacePy(m.level.waterPy());
         }
-        m.write8(0x10a5c, d7);
+        m.level.waterMove(d7);
         if ((d7 & 0xff) == 0) {
-            m.write32(0x10a58, 0);
+            m.level.waterSpeed(0);
         }
-        int t = (m.read8(0x10a5d) - 1) & 0x3f;
-        m.write8(0x10a5d, t);
-        m.write16(0x10a5e, m.read16(0x10a68 + (t & 0x3e)) + m.read16(0x10a50));
+        int t = (m.level.wavePhase() - 1) & 0x3f;
+        m.level.wavePhase(t);
+        m.level.surfacePy(m.read16(0x10a68 + (t & 0x3e)) + m.level.waterPy());
     }
 
     /**

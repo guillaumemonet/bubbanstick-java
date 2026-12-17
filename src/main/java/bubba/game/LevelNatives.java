@@ -16,10 +16,6 @@ import bubba.entity.natives.NativeContext;
  */
 final class LevelNatives {
 
-    /** The pull target (words): x $10ACE, y $10AD0. */
-    private static final int TARGET_X = 0x10ace, TARGET_Y = 0x10ad0;
-    /** The map (long pointer), the block attributes (long pointer), the map row size in bytes. */
-    private static final int MAP = 0x10888, ATTRS = 0x10890, ROW_BYTES = 0x10a48;
     /** Stage 3: the floors' y (6 words). */
     private static final int FLOORS = 0x14abe;
 
@@ -75,14 +71,14 @@ final class LevelNatives {
     /** Bubba grabbed by the object: the flags $10ACA / $10ACB / $10ABA, the object's +$63. */
     private static void grabHero(GameMemory g, Actor obj) {
         obj.kept(0xff);
-        g.write8(0x10aca, 0xff);
-        g.write8(0x10acb, 1);
-        g.write8(0x10aba, 0xff);
+        g.status.teleport(0xff);
+        g.status.teleportKind(1);
+        g.status.dead(0xff);
     }
 
     /** The map cell (x, y): the row (mulu by the row size) with the column added to its low word. */
     private static int cellOffset(GameMemory g, int x, int y) {
-        int row = (((short) y >> 4) & 0xffff) * g.read16(ROW_BYTES);
+        int row = (((short) y >> 4) & 0xffff) * g.level.rowBytes();
         return sw(row, row + columnOffset(x));
     }
 
@@ -96,21 +92,21 @@ final class LevelNatives {
     private static void stage2(LevelRoutines r) {
         r.script(0x12694, LevelNatives::s2Pull);
         r.action(0x12f5c, (m, o) -> { // $10AD8 = 1, 2, 3, 1...
-            int next = (m.read8(0x10ad8) + 1) & 3;
-            m.write8(0x10ad8, next == 0 ? 1 : next);
+            int next = (m.script.choice() + 1) & 3;
+            m.script.choice(next == 0 ? 1 : next);
         });
         r.action(0x12f70, (m, o) -> { // Bubba grabbed by the object: camera on it
             grabHero(m, o);
             bubbaOn(m, o);
         });
         r.action(0x130a6, (m, o) -> { // the switch $10AD3 + n set (n = $10AD8)
-            int n = (byte) m.read8(0x10ad8);
+            int n = (byte) m.script.choice();
             if (n != 0) {
-                m.write8(0x10ad3 + n, 0xff);
+                m.script.switchOn(n);
             }
         });
         r.action(0x131a2, (m, o) -> {
-            m.write8(0x10ad9, 0xff);
+            m.script.switched(0xff);
             m.write8(0x12c65, 0);
         });
         r.action(0x13578, LevelNatives::nextFromTable);
@@ -119,10 +115,10 @@ final class LevelNatives {
     /** $12694: object and Bubba moved together towards the point $10ACE / $10AD0 (max $30). */
     private static int s2Pull(NativeContext c, Actor obj, int next) {
         GameMemory g = c.ram;
-        int dx = g.read16(TARGET_X) - obj.px(), dy = g.read16(TARGET_Y) - obj.py();
+        int dx = g.status.teleportX() - obj.px(), dy = g.status.teleportY() - obj.py();
         if (arrived(dx, dy)) {
-            g.write8(0x10aba, 0);
-            g.write8(0x10acc, 0);
+            g.status.dead(0);
+            g.status.teleportHidden(0);
             g.camera.vx(0);
             next = 0x12680;
         }
@@ -185,7 +181,7 @@ final class LevelNatives {
             o.spriteBase(other.spriteBase());
             other.varLong(o.address);
         });
-        r.action(0x15440, (m, o) -> m.write32(0x10aee, o.address));
+        r.action(0x15440, (m, o) -> m.script.object(1, o.address));
         r.action(0x1574c, (m, o) -> o.varByte(allSwitchesSet(m) ? 0xff : 0));
     }
 
@@ -210,15 +206,15 @@ final class LevelNatives {
     /** $12530: like stage 2's pull, then the script by $12EA0 when arrived. */
     private static int s3Pull(NativeContext c, Actor obj, int next) {
         GameMemory g = c.ram;
-        int dx = g.read16(TARGET_X) - obj.px(), dy = g.read16(TARGET_Y) - obj.py();
+        int dx = g.status.teleportX() - obj.px(), dy = g.status.teleportY() - obj.py();
         if (arrived(dx, dy)) {
             g.camera.vx(0);
-            g.write8(0x10acd, 0);
+            g.status.teleportHeld(0);
             int mode = g.read8(0x12ea0);
             if (mode == 0) {
                 next = 0x1252e;
-                g.write8(0x10aba, 0);
-                g.write8(0x10acc, 0);
+                g.status.dead(0);
+                g.status.teleportHidden(0);
             } else {
                 int v = (byte) (mode - 2);
                 next = v < 0 ? 0x125c8 : v == 0 ? 0x12612 : 0x12666;
@@ -233,10 +229,10 @@ final class LevelNatives {
         g.bubba.x(obj.x());
         g.bubba.y(obj.y());
         g.bubba.py(g.bubba.py() + 0x10);
-        g.write32(0xcade, g.bubba.y());
-        g.write32(0xcada, g.bubba.x());
+        g.motion.lastY(g.bubba.y());
+        g.motion.lastX(g.bubba.x());
         if (obj.varByte() != 0) {
-            g.write16(0xcada, g.read16(0xcada) - 0x12);
+            g.motion.lastPx(g.motion.lastPx() - 0x12);
         }
     }
 
@@ -254,8 +250,8 @@ final class LevelNatives {
     /** $1475E: the block under the object (the row below its y - 1) has attribute bit 2. */
     private static boolean blockBelowHasBit2(GameMemory g, Actor obj) {
         int cell = cellOffset(g, obj.px(), obj.py() - 1);
-        int tile = g.read16(g.read32(MAP) + cell + (short) g.read16(ROW_BYTES));
-        return (g.read8(g.read32(ATTRS) + sw(cell, tile) + 1) & 4) != 0;
+        int tile = g.read16(g.map.cells() + cell + (short) g.level.rowBytes());
+        return (g.read8(g.map.blocks() + sw(cell, tile) + 1) & 4) != 0;
     }
 
     /**
@@ -272,7 +268,7 @@ final class LevelNatives {
 
     /** $14B26: carried by the object $10AEA (its speeds); its byte +$A2 + (+$46) set. */
     private static void rideCarrier(GameMemory g, Actor obj) {
-        Actor carrier = g.actor(g.read32(0x10aea));
+        Actor carrier = g.actor(g.script.object(0));
         obj.vx(carrier.vx());
         obj.vy(carrier.vy());
         carrier.byteAt((short) obj.var2() + 0xa2, 0xff);
@@ -310,9 +306,9 @@ final class LevelNatives {
     /** $14C00: $10ADC = the floor's y, $10ADA = its entry in the table $14ACA, $12EA2 set. */
     private static void setLiftTarget(GameMemory g, int floor) {
         int entry = FLOORS + 2 * floor;
-        g.write16(0x10adc, g.read16(entry));
-        g.write16(0x10ada, g.read16(entry + 0xc));
-        g.write8(0x10ada + 0x23c8, 0xff);
+        g.script.count(g.read16(entry));
+        g.script.step(g.read16(entry + 0xc));
+        g.write8(0x12ea2, 0xff);
     }
 
     /** $14AD6: the floor of $14ABE nearest to y (the first of the nearest), or -1. */
@@ -335,13 +331,13 @@ final class LevelNatives {
     private static int callLift(NativeContext c, Actor obj, int next) {
         GameMemory g = c.ram;
         int nearest = nearestFloor(g, obj.py());
-        Actor lift = g.actor(g.read32(0x10aea));
+        Actor lift = g.actor(g.script.object(0));
         if (nearest >= 0 && g.read16(FLOORS + 2 * nearest) == lift.py() && g.read8(0x12ea3) != 0) {
             return 0x14d0a;
         }
         g.write8(0x12ea2, 1);
-        g.write16(0x10ada, obj.px());
-        g.write16(0x10adc, obj.py());
+        g.script.step(obj.px());
+        g.script.count(obj.py());
         return next;
     }
 
@@ -417,11 +413,11 @@ final class LevelNatives {
             o.vx(0);
         });
         r.action(0x14502, (m, o) -> o.behaviour(o.behaviourReturn()));
-        r.action(0x14938, (m, o) -> m.write32(0x10aea, o.address)); // the boss parts
-        r.action(0x14aa2, (m, o) -> m.write32(0x10aee, o.address));
-        r.action(0x14dd0, (m, o) -> m.write32(0x10af2, o.address));
-        r.action(0x14dde, (m, o) -> m.write32(0x10af6, o.address));
-        r.action(0x14dec, (m, o) -> m.write32(0x10afa, o.address));
+        r.action(0x14938, (m, o) -> m.script.object(0, o.address)); // the boss parts
+        r.action(0x14aa2, (m, o) -> m.script.object(1, o.address));
+        r.action(0x14dd0, (m, o) -> m.script.object(2, o.address));
+        r.action(0x14dde, (m, o) -> m.script.object(3, o.address));
+        r.action(0x14dec, (m, o) -> m.script.object(4, o.address));
         r.action(0x14e1e, LevelNatives::gatherParts);
         r.action(0x14940, (m, o) -> { // turns round
             o.spriteBase(o.spriteBase() ^ 0x8000);
@@ -455,10 +451,10 @@ final class LevelNatives {
 
     /** $14E1E: this object is the brain ($10AFE); the 5 parts $10AEA.. put on it. */
     private static void gatherParts(GameMemory g, Actor obj) {
-        g.write32(0x10afe, obj.address);
+        g.script.object(5, obj.address);
         obj.kept(0xff);
         for (int i = 0; i < 5; i++) {
-            Actor part = g.actor(g.read32(0x10aea + 4 * i));
+            Actor part = g.actor(g.script.object(i));
             part.px(obj.px());
             part.py(obj.py());
             part.kept(0xff);
@@ -502,13 +498,13 @@ final class LevelNatives {
     /** $13368: the map cell at (x, y). */
     private static Cell probe(GameMemory g, int x, int y) {
         int offset = cellOffset(g, x, y);
-        return new Cell(offset, g.read16(g.read32(MAP) + offset));
+        return new Cell(offset, g.read16(g.map.cells() + offset));
     }
 
     /** $13368: the cell's attributes $11 (or $13 when the object goes down or stays) not 0. */
     private static boolean blocked(GameMemory g, Actor obj, Cell cell) {
         int mask = (short) obj.pvy() >= 0 ? 0x13 : 0x11;
-        return (mask & g.read16(g.read32(ATTRS) + cell.index())) != 0;
+        return (mask & g.read16(g.map.blocks() + cell.index())) != 0;
     }
 
     /**

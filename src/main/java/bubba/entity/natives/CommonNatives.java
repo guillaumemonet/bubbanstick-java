@@ -14,8 +14,6 @@ import static bubba.entity.natives.NativeContext.SET;
  */
 final class CommonNatives {
 
-    /** Counters of the shared block (words). */
-    private static final int STEP = 0x10ada, COUNT = 0x10adc, REACHED = 0x10ade;
 
     private CommonNatives() {
     }
@@ -26,13 +24,13 @@ final class CommonNatives {
         r.put(0x13fb2 - SET + shift, CommonNatives::spawnAtBubba);
         r.put(0x13fd0 - SET + shift, (c, o, a4) -> approachBubba(c, o, a4, shift));
         r.put(0x140c4 - SET + shift, (c, o, a4) -> {
-            c.ram.write16(COUNT, c.ram.read16(COUNT) + 1);
+            c.ram.script.count(c.ram.script.count() + 1);
             return a4;
         });
         r.put(0x14142 - SET + shift, (c, o, a4) -> nextPlace(c, o, a4, shift));
         r.put(0x1449c - SET + shift, (c, o, a4) -> {
-            int signal = (byte) c.ram.read8(0x10ad5);
-            boolean go = signal > 0 || signal < 0 && c.ram.read16(REACHED) == o.var();
+            int signal = (byte) c.ram.script.leave();
+            boolean go = signal > 0 || signal < 0 && c.ram.script.savedPx() == o.var();
             return go ? 0x1445a + shift : a4;
         });
         r.put(0x14534 - SET + shift, (c, o, a4) -> nextInRow(c, o, a4, shift));
@@ -67,11 +65,11 @@ final class CommonNatives {
     private static int nextPlace(NativeContext c, Actor o, int a4, int shift) {
         GameMemory m = c.ram;
         o.py(0x10);
-        int step = m.read16(STEP);
+        int step = m.script.step();
         if (step == 0x20) {
             return 0x1418a + shift;
         }
-        m.write16(STEP, step + 4);
+        m.script.step(step + 4);
         o.px(m.read16(0x1416a + shift + (short) step));
         o.sprite(m.read16(0x1416c + shift + (short) step));
         return a4;
@@ -80,11 +78,11 @@ final class CommonNatives {
     /** $14534: the next object of a row (22 pixels apart), $108C0 objects at most, then $1449A. */
     private static int nextInRow(NativeContext c, Actor o, int a4, int shift) {
         GameMemory m = c.ram;
-        int n = m.read16(REACHED);
-        if ((short) n >= (short) m.read16(0x108c0)) {
+        int n = m.script.savedPx();
+        if ((short) n >= (short) m.player.collected()) {
             return 0x1449a + shift;
         }
-        m.write16(REACHED, n + 1);
+        m.script.savedPx(n + 1);
         o.var(n + 1);
         o.px(n * 0x16 + 0xb4);
         o.py(0);

@@ -25,9 +25,6 @@ import bubba.cpu.GameMemory;
  */
 final class HeroHandlers {
 
-    static final int STATE = 0xbda4;
-    static final int WORK = 0xbda6;
-    private static final int W = WORK;
 
     /** Joystick bits (the byte $8269). */
     private static final int UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, FIRE = 0x80;
@@ -198,9 +195,9 @@ final class HeroHandlers {
     }
 
     /** subq.w #1 on a word; returns the new value, signed. */
-    private int decrement(int a) {
-        int t = (short) (r16(a) - 1);
-        w16(a, t);
+    private int decrement(int offset) {
+        int t = (short) (m.heroWork.wordAt(offset) - 1);
+        m.heroWork.wordAt(offset, t);
         return t;
     }
 
@@ -238,7 +235,7 @@ final class HeroHandlers {
 
     /** 0x7956: the two screens ($8282 / $8286) cleared ($9600 bytes each). */
     private static void clearScreens(GameMemory m) {
-        int a = m.read32(0x8282), b = m.read32(0x8286); // movem.l $8282(pc) (shown $8280 by the disassembly)
+        int a = m.screen.screen1(), b = m.screen.screen2(); // movem.l $8282(pc) (shown $8280 by the disassembly)
         for (int i = 0; i < 0x2580; i++) {
             m.write32(a + 4 * i, 0);
             m.write32(b + 4 * i, 0);
@@ -253,7 +250,7 @@ final class HeroHandlers {
         bubba.gestureCount(0);
         bubba.fireHeld(0);
         bubba.walking(state == 2 ? 0xff : 0);
-        w16(STATE, state);
+        m.heroState.state(state);
         int half = state >>> 1;
         boolean bit = (r8(0xa340 + (short) (half >>> 3)) & (1 << (half & 7))) != 0;
         bubba.noThrow(bit ? 0xff : 0);
@@ -273,7 +270,7 @@ final class HeroHandlers {
 
     /** 0xA540: turning (state 4), the current state kept in the work area. */
     private void turn() {
-        w16(W, r16(STATE));
+        m.heroWork.wordAt(0, m.heroState.state());
         setState(4);
     }
 
@@ -286,9 +283,9 @@ final class HeroHandlers {
     /** 0xA67C: state 6 with the phases long (+0) and the x speed limits (+4 / +8). */
     private void startJump(int phases) {
         int limit = (bubba.running() & 0x80) != 0 ? 0x60000 : 0x40000;
-        w32(W, phases);
-        w32(W + 4, limit);
-        w32(W + 8, -limit);
+        m.heroWork.longAt(0, phases);
+        m.heroWork.longAt(4, limit);
+        m.heroWork.longAt(8, -limit);
         setState(6);
     }
 
@@ -337,7 +334,7 @@ final class HeroHandlers {
             crouch();
             return;
         }
-        if (r8(0x108e9) != 0) {
+        if (m.levelEnd.gameOver() != 0) {
             int right = (short) bubba.px() > 0x230 ? 0xff : 0;
             if (((right ^ bubba.facingLeft()) & 0x80) != 0) {
                 turnRound();
@@ -352,12 +349,12 @@ final class HeroHandlers {
 
     /** 0xA3DE. */
     private void startWalk() {
-        w16(W, 6);
+        m.heroWork.wordAt(0, 6);
         sub = 2;
-        boolean run = s16(W + 0xc) > 0;
+        boolean run = (short) m.heroWork.wordAt(0xc) > 0;
         bubba.running(run ? 0xff : 0);
         if (run) {
-            w16(W, 0);
+            m.heroWork.wordAt(0, 0);
             sub = 0x12;
         }
         bubba.vx(facingLeft() ? -0x40000 : 0x40000);
@@ -376,13 +373,13 @@ final class HeroHandlers {
 
     /** 0xA440: no direction: idle animations. */
     private void idle() {
-        if (s16(W + 0xc) > 0) {
-            w16(W + 0xc, r16(W + 0xc) - 1);
+        if ((short) m.heroWork.wordAt(0xc) > 0) {
+            m.heroWork.wordAt(0xc, m.heroWork.wordAt(0xc) - 1);
         }
-        int pushed = r8(0x10a67);
+        int pushed = m.level.push();
         if (pushed != 0) {
             int side = (pushed & 0x80) != 0 ? 0xff : 0;
-            w8(0x10a67, 0);
+            m.level.push(0);
             if (side == bubba.facingLeft()) {
                 boolean push;
                 if (side != 0) {
@@ -400,54 +397,54 @@ final class HeroHandlers {
         if (sub == 0x2e) {
             sub = 0;
         }
-        int t = decrement(W);
+        int t = decrement(0);
         if (t > 0) {
             brake();
             return;
         }
         if (t == 0) {
-            w16(W + 2, r16(W + 2) + 1);
-            int anim = r16(0x10894) & 6;
-            if (anim == r8(W + 0xa)) {
+            m.heroWork.wordAt(2, m.heroWork.wordAt(2) + 1);
+            int anim = m.random.word(0) & 6;
+            if (anim == m.heroWork.byteAt(0xa)) {
                 anim = (anim + 2) & 6;
             }
             while (true) {
-                if (s16(W + 2) < 7) {
-                    w8(W + 0xa, anim);
-                    w8(W + 0xe, 0);
+                if ((short) m.heroWork.wordAt(2) < 7) {
+                    m.heroWork.byteAt(0xa, anim);
+                    m.heroWork.byteAt(0xe, 0);
                     break;
                 }
-                if (anim == r8(W + 0xb) || (bubba.holdsStix() == 0 && anim == 2)) {
+                if (anim == m.heroWork.byteAt(0xb) || (bubba.holdsStix() == 0 && anim == 2)) {
                     anim = (anim + 2) & 6;
                     continue;
                 }
-                w8(W + 0xb, anim);
-                w16(W + 2, 0);
+                m.heroWork.byteAt(0xb, anim);
+                m.heroWork.wordAt(2, 0);
                 anim += 8;
-                w8(W + 0xe, 0xff);
+                m.heroWork.byteAt(0xe, 0xff);
                 break;
             }
-            w32(W + 4, 0xa344 + s16(0xa344 + anim));
-            w8(W + 8, 0);
+            m.heroWork.longAt(4, 0xa344 + s16(0xa344 + anim));
+            m.heroWork.byteAt(8, 0);
         }
         // 0xA4E6: animation script (frame, delay) pairs, 0 = end
-        int delay = (byte) (r8(W + 8) - 1);
-        w8(W + 8, delay);
+        int delay = (byte) (m.heroWork.byteAt(8) - 1);
+        m.heroWork.byteAt(8, delay);
         if (delay > 0) {
             brake();
             return;
         }
-        int script = r32(W + 4);
+        int script = m.heroWork.longAt(4);
         int frame = r8(script);
         sub = frame;
         if (frame == 0) {
-            w16(W, ((r8(0x10894) & 0xff) >>> 2) + 0x19);
+            m.heroWork.wordAt(0, (m.random.byteAt(0) >>> 2) + 0x19);
             brake();
             return;
         }
-        w8(W + 8, r8(script + 1));
+        m.heroWork.byteAt(8, r8(script + 1));
         sub = frame * 2;
-        w32(W + 4, script + 2);
+        m.heroWork.longAt(4, script + 2);
         brake();
     }
 
@@ -508,8 +505,8 @@ final class HeroHandlers {
             return;
         }
         // 0xA5C0
-        if ((bubba.running() & 0x80) == 0 && s16(W) > 0) {
-            w16(W, r16(W) - 1);
+        if ((bubba.running() & 0x80) == 0 && (short) m.heroWork.wordAt(0) > 0) {
+            m.heroWork.wordAt(0, m.heroWork.wordAt(0) - 1);
         }
         walk(speed);
     }
@@ -527,8 +524,8 @@ final class HeroHandlers {
     /** 0xA5D6: speed set, walk animation. */
     private void walk(int speed) {
         bubba.vx(speed);
-        if ((short) (bubba.py() - 0x10 - r16(0x10a5e)) >= 0) {
-            w16(W, 6);
+        if ((short) (bubba.py() - 0x10 - m.level.surfacePy()) >= 0) {
+            m.heroWork.wordAt(0, 6);
             bubba.running(0);
         }
         if (!tick()) {
@@ -557,17 +554,17 @@ final class HeroHandlers {
             stop = speed >= 0xffff8000;
         }
         if (stop) {
-            if (s16(W) > 0) {
+            if ((short) m.heroWork.wordAt(0) > 0) {
                 stand();
             } else {
-                w16(W + 0xc, 4);
+                m.heroWork.wordAt(0xc, 4);
                 standKeepingRun();
             }
             return;
         }
         // 0xA62A
         if ((bubba.running() & 0x80) == 0) {
-            w16(W, 6);
+            m.heroWork.wordAt(0, 6);
             walk(speed);
             return;
         }
@@ -579,13 +576,13 @@ final class HeroHandlers {
         bubba.running(0);
         sub = 0;
         bubba.gesture(0xff);
-        w16(W, 6);
+        m.heroWork.wordAt(0, 6);
         walk(speed);
     }
 
     /** 0xA652: standing again. */
     private void stand() {
-        w16(W + 0xc, 0);
+        m.heroWork.wordAt(0xc, 0);
         standKeepingRun();
     }
 
@@ -593,8 +590,8 @@ final class HeroHandlers {
     private void standKeepingRun() {
         bubba.vx(0);
         bubba.running(0);
-        w32(W, 0);
-        w16(W, r8(0x10894) + 0xfa);
+        m.heroWork.longAt(0, 0);
+        m.heroWork.wordAt(0, m.random.byteAt(0) + 0xfa);
         sub = 0;
         setState(0);
     }
@@ -617,7 +614,7 @@ final class HeroHandlers {
             speed = -speed;
         }
         sub = 6;
-        if (r16(W) == 0xc) {
+        if (m.heroWork.wordAt(0) == 0xc) {
             crouchKeeping();
             return;
         }
@@ -631,7 +628,7 @@ final class HeroHandlers {
         if (run) {
             sub = 0x12;
         }
-        w16(W, 6);
+        m.heroWork.wordAt(0, 6);
         setState(2);
     }
 
@@ -645,7 +642,7 @@ final class HeroHandlers {
             if (speed == 0) {
                 speed = 0xfffe0000;
             } else {
-                int limit = r32(W + 8);
+                int limit = m.heroWork.longAt(8);
                 if (speed < limit) {
                     brake();
                     jumpPhases();
@@ -671,7 +668,7 @@ final class HeroHandlers {
         if (speed == 0) {
             speed = 0x20000;
         } else {
-            int limit = r32(W + 4);
+            int limit = m.heroWork.longAt(4);
             if (speed > limit) {
                 brake();
                 jumpPhases();
@@ -689,12 +686,12 @@ final class HeroHandlers {
 
     /** 0xA756: the jump phases (+0 of the work area). */
     private void jumpPhases() {
-        int phase = (byte) r8(W);
+        int phase = (byte) m.heroWork.byteAt(0);
         if (phase < 0) {
             if (!tick()) {
                 return;
             }
-            if ((r8(W + 1) & 0x80) != 0) {
+            if ((m.heroWork.byteAt(1) & 0x80) != 0) {
                 bubba.vy(0xfff00000);
             } else if (bubba.slowed() != 0) {
                 bubba.vy(0xfff70000);
@@ -703,14 +700,14 @@ final class HeroHandlers {
             }
             bubba.onGround(0);
             sub = 2;
-            w8(W, r8(W) + 1);
+            m.heroWork.byteAt(0, m.heroWork.byteAt(0) + 1);
             return;
         }
         if (phase == 0) {
             if (bubba.vy() <= 0xfffd0000) {
                 return;
             }
-            w8(W, r8(W) + 1);
+            m.heroWork.byteAt(0, m.heroWork.byteAt(0) + 1);
         }
         // 0xA768
         if (phase == 2) {
@@ -725,7 +722,7 @@ final class HeroHandlers {
             if ((short) bubba.pvy() >= 0) {
                 return;
             }
-            w8(W, 0);
+            m.heroWork.byteAt(0, 0);
             sub = 2;
             return;
         }
@@ -739,15 +736,15 @@ final class HeroHandlers {
     private void land() {
         bubba.boxY(0xffc0);
         bubba.boxHeight(0x40);
-        if (r16(0x108b6) == 0 && r8(0x10aba) != 0) {
+        if (m.player.immortal() == 0 && m.status.dead() != 0) {
             outOfEnergy();
             return;
         }
         joy &= ~UP;
-        w8(W, r8(W) + 1);
+        m.heroWork.byteAt(0, m.heroWork.byteAt(0) + 1);
         sound(7, 0);
         if ((short) bubba.lastPvy() >= 0xc) {
-            w16(W + 2, 0x418);
+            m.heroWork.wordAt(2, 0x418);
         }
         afterLanding();
     }
@@ -767,13 +764,13 @@ final class HeroHandlers {
             return;
         }
         sub = 0;
-        int v = (r16(W + 2) << 1) & 0xffff;
-        w16(W + 2, v);
+        int v = (m.heroWork.wordAt(2) << 1) & 0xffff;
+        m.heroWork.wordAt(2, v);
         if ((v & 0x8000) != 0) {
             afterTurn();
             return;
         }
-        if ((r8(W + 3) & 0x80) == 0) {
+        if ((m.heroWork.byteAt(3) & 0x80) == 0) {
             return;
         }
         sub = 0xe;
@@ -789,15 +786,15 @@ final class HeroHandlers {
         if (sub >= 0x20 && onGround() && bubba.vx() == 0) {
             advance(-0x1e);
         }
-        if (r16(W + 0x10) == 4) {
+        if (m.heroWork.wordAt(0x10) == 4) {
             sound(5, 0x8c);
         }
         advance(2);
-        if (decrement(W + 0x10) <= 0) {
+        if (decrement(0x10) <= 0) {
             endOfStixAction();
             return;
         }
-        if (r16(W + 0x10) == 2) {
+        if (m.heroWork.wordAt(0x10) == 2) {
             bubba.holdsStix(0);
             releaseStix(m, 0); // Stix leaves the hand
         }
@@ -810,16 +807,16 @@ final class HeroHandlers {
                 advance(-0x2a);
             }
             advance(2);
-            if (decrement(W + 0x10) <= 0) {
+            if (decrement(0x10) <= 0) {
                 endOfStixAction();
                 return;
             }
-            w16(W + 0x18, r16(W + 0x18) - 1);
-            if (r16(W + 0x18) == 1) {
+            m.heroWork.wordAt(0x18, m.heroWork.wordAt(0x18) - 1);
+            if (m.heroWork.wordAt(0x18) == 1) {
                 sound(5, 0);
             }
         }
-        if (r16(W + 0x18) > 1) {
+        if (m.heroWork.wordAt(0x18) > 1) {
             return;
         }
         stixHits(m);
@@ -828,8 +825,8 @@ final class HeroHandlers {
     /** 0xAA46: end of the throw / hit, back to the state saved in +$C (sub-state +$E). */
     private void endOfStixAction() {
         boolean upHeld = (joy & UP) != 0;
-        int state = r16(W + 0xc);
-        sub = s16(W + 0xe);
+        int state = m.heroWork.wordAt(0xc);
+        sub = (short) m.heroWork.wordAt(0xe);
         if (state == 0x10) {
             if (upHeld) {
                 setState(state);
@@ -847,7 +844,7 @@ final class HeroHandlers {
             return;
         }
         if ((short) bubba.pvy() < 0) {
-            w8(W, 0);
+            m.heroWork.byteAt(0, 0);
             sub = 2;
             setState(state);
             return;
@@ -873,8 +870,8 @@ final class HeroHandlers {
         bubba.vy(bubba.climbSpeed());
         bubba.boxY(0xffe0);
         bubba.boxHeight(0x20);
-        w16(W, 2);
-        w16(W + 6, 1);
+        m.heroWork.wordAt(0, 2);
+        m.heroWork.wordAt(6, 1);
         int speed = bubba.vx();
         boolean zero;
         if (speed < 0) {
@@ -886,9 +883,9 @@ final class HeroHandlers {
         }
         if (zero) {
             speed = 0;
-            w16(W + 6, r16(W + 6) + 1);
+            m.heroWork.wordAt(6, m.heroWork.wordAt(6) + 1);
         }
-        w32(W + 2, speed >> 2);
+        m.heroWork.longAt(2, speed >> 2);
         setState(0xc);
     }
 
@@ -910,13 +907,13 @@ final class HeroHandlers {
             }
             // 0xAC4C: getting down
             if (bubba.vx() != 0) {
-                bubba.vx(bubba.vx() - r32(W + 2));
+                bubba.vx(bubba.vx() - m.heroWork.longAt(2));
             }
             if (!tick()) {
                 return;
             }
             advance(-2);
-            if (decrement(W + 6) > 0) {
+            if (decrement(6) > 0) {
                 return;
             }
             sub = 6;
@@ -926,7 +923,7 @@ final class HeroHandlers {
             bubba.noThrow(0xff);
             bubba.vx(0);
             sub = 0x10;
-            if (decrement(W) >= 0) {
+            if (decrement(0) >= 0) {
                 return;
             }
             bubba.boxY(0xffc0);
@@ -979,7 +976,7 @@ final class HeroHandlers {
      * solid object)? True when blocked.
      */
     private boolean ceiling() {
-        int width = r16(0x10a48);
+        int width = m.level.rowBytes();
         int row = ((short) (swap(bubba.y() + bubba.vy()) - 0x40)) >> 4;
         int x = bubba.px() + bubba.boxX();
         int col = (short) x >> 4;
@@ -988,8 +985,8 @@ final class HeroHandlers {
         int offset = (row & 0xffff) * width;
         offset = sw(offset, offset + 2 * col);
         int columns = (x & 0xf) != 0 ? 2 : 1; // dbne count
-        int map = offset + r32(0x10888);
-        int attrs = r32(0x10890);
+        int map = offset + m.map.cells();
+        int attrs = m.map.blocks();
         int index = offset;
         for (int i = columns; i >= 0; i--) {
             index = sw(index, r16(map));
@@ -1097,7 +1094,7 @@ final class HeroHandlers {
             return;
         }
         advance(2);
-        if (decrement(W) > 0) {
+        if (decrement(0) > 0) {
             return;
         }
         afterHurt();
@@ -1105,19 +1102,19 @@ final class HeroHandlers {
 
     /** 0xAD18: end of the hurt animation: water, death, or back on the feet. */
     private void afterHurt() {
-        if (r16(W + 0x10) == 0x14 && r8(0x10aba) != 0) {
+        if (m.heroWork.wordAt(0x10) == 0x14 && m.status.dead() != 0) {
             drowned();
             return;
         }
-        if ((bubba.onGround() & r8(0x10aba)) != 0) {
+        if ((bubba.onGround() & m.status.dead()) != 0) {
             outOfEnergy();
             return;
         }
-        w16(0x10ac8, 0);
-        int prev = r16(W + 0x10);
+        m.status.face(0);
+        int prev = m.heroWork.wordAt(0x10);
         if (prev == 0x16 || prev == 0x14) {
-            if ((short) (bubba.py() - 0x30 - r16(0x10a5e)) >= 0) {
-                w16(0x10ac8, 0xe80);
+            if ((short) (bubba.py() - 0x30 - m.level.surfacePy()) >= 0) {
+                m.status.face(0xe80);
                 sub = bubba.holdsStix() == 0 ? 0x10 : 2;
                 setState(0x14);
                 return;
@@ -1131,7 +1128,7 @@ final class HeroHandlers {
             bubba.boxY(0xffc0);
             bubba.boxHeight(0x40);
         }
-        prev = r16(W + 0x10);
+        prev = m.heroWork.wordAt(0x10);
         boolean crouch = ((prev == 4 || prev == 8 || prev == 0x1a) && bubba.boxHeight() == 0x20) || prev == 0xc;
         if (crouch && onGround()) {
             crouch();
@@ -1162,14 +1159,14 @@ final class HeroHandlers {
 
     /** 0xADEE: speeds cut, state $14. */
     private void swim() {
-        w16(0x10ac8, 0xe80);
+        m.status.face(0xe80);
         bubba.vx(bubba.vx() >> 1);
         bubba.vy(bubba.vy() >> 2);
         bubba.gravity(0);
         bubba.climbSpeed(0);
         bubba.running(0);
         sub = bubba.holdsStix() == 0 ? 0x10 : 0;
-        if (!onGround() && r16(STATE) != 0x16) {
+        if (!onGround() && m.heroState.state() != 0x16) {
             sound(8, 0);
         }
         setState(0x14);
@@ -1179,7 +1176,7 @@ final class HeroHandlers {
 
     /** 0xAE38. */
     void state14() {
-        if (r16(0x108b6) == 0 && r8(0x10aba) != 0) {
+        if (m.player.immortal() == 0 && m.status.dead() != 0) {
             drowned();
             return;
         }
@@ -1249,12 +1246,12 @@ final class HeroHandlers {
         }
         bubba.vx(speed);
         // vertical: current of the level ($10A58 / $10A5C), up / down
-        int vy = r32(0x10a58) * 2;
-        if ((byte) r8(0x10a5c) > 0) {
+        int vy = m.level.waterSpeed() * 2;
+        if ((byte) m.level.waterMove() > 0) {
             vy = -vy;
         }
         vy += bubba.vy();
-        int depth = (short) (bubba.py() - 0x20 - r16(0x10a5e));
+        int depth = (short) (bubba.py() - 0x20 - m.level.surfacePy());
         boolean surface = false;
         if (up()) {
             if (depth >= 0) {
@@ -1288,10 +1285,10 @@ final class HeroHandlers {
         }
         if (surface) {
             // 0xAF3E: jumping out of the water
-            w32(W, vy);
+            m.heroWork.longAt(0, vy);
             sub = 0;
             bubba.mark73(0);
-            w16(0x10ac8, 0);
+            m.status.face(0);
             setState(0x16);
             return;
         }
@@ -1300,7 +1297,7 @@ final class HeroHandlers {
             bubba.climbSpeed(0x10000);
             bubba.gravity(0xe400);
             sub = 6;
-            w16(0x10ac8, 0);
+            m.status.face(0);
             crouchKeeping();
             return;
         }
@@ -1348,13 +1345,13 @@ final class HeroHandlers {
         }
         bubba.boxY(0xffc0);
         bubba.boxHeight(0x40);
-        int vy = r32(W);
+        int vy = m.heroWork.longAt(0);
         if (vy <= 0xfff80000) {
             vy = 0;
         } else {
             vy >>= 2;
             vy += vy >> 1;
-            vy += r32(W);
+            vy += m.heroWork.longAt(0);
         }
         bubba.vy(vy);
         sub = 2;
@@ -1380,9 +1377,9 @@ final class HeroHandlers {
             fall();
             return;
         }
-        if (r8(W + 6) != 0) {
-            w8(W + 6, 0);
-            if (r16(W + 2) != 0xc) {
+        if (m.heroWork.byteAt(6) != 0) {
+            m.heroWork.byteAt(6, 0);
+            if (m.heroWork.wordAt(2) != 0xc) {
                 advance(2);
                 Actor carrier = bubba.carrier();
                 if (carrier.exists() && carrier.vy() != 0) {
@@ -1396,15 +1393,15 @@ final class HeroHandlers {
             return;
         }
         bubba.gesture(0);
-        if (decrement(W) <= 0) {
+        if (decrement(0) <= 0) {
             endOfAction();
             return;
         }
         advance(2);
-        if (r16(W + 4) != r16(W)) {
+        if (m.heroWork.wordAt(4) != m.heroWork.wordAt(0)) {
             return;
         }
-        if (r16(W + 2) != 0xc) {
+        if (m.heroWork.wordAt(2) != 0xc) {
             bubba.gesture(bubba.gesture() - 2);
         }
         flag1750b(1);
@@ -1412,7 +1409,7 @@ final class HeroHandlers {
 
     /** 0xB238: end of the action, back to standing (or crouching). */
     private void endOfAction() {
-        if (r16(W + 2) != 0xc) {
+        if (m.heroWork.wordAt(2) != 0xc) {
             stand();
             return;
         }
@@ -1426,7 +1423,7 @@ final class HeroHandlers {
             fall();
             return;
         }
-        int x = s16(W);
+        int x = (short) m.heroWork.wordAt(0);
         if (x <= 3 && x >= 2) {
             flag1750b(1);
         }
@@ -1435,19 +1432,19 @@ final class HeroHandlers {
             return;
         }
         bubba.gesture(0);
-        if (decrement(W) <= 0) {
+        if (decrement(0) <= 0) {
             endOfAction();
             return;
         }
         advance(2);
-        if (r16(W) == 1) {
-            w16(W + 0x12, r16(W + 0x12) - 0x14);
+        if (m.heroWork.wordAt(0) == 1) {
+            m.heroWork.wordAt(0x12, m.heroWork.wordAt(0x12) - 0x14);
             // 0xAA34
             bubba.holdsStix(0);
             releaseStix(m, 6);
             return;
         }
-        if (r16(W) == 3) {
+        if (m.heroWork.wordAt(0) == 3) {
             bubba.gesture(bubba.gesture() - 2);
         }
     }
@@ -1455,7 +1452,7 @@ final class HeroHandlers {
     /** 0xB298. */
     void state1e() {
         if (tick()) {
-            if (decrement(W) <= 0) {
+            if (decrement(0) <= 0) {
                 endOfAction();
                 return;
             }
@@ -1469,7 +1466,7 @@ final class HeroHandlers {
                 return;
             }
             sub = 4;
-            w16(W, r16(W) + 8);
+            m.heroWork.wordAt(0, m.heroWork.wordAt(0) + 8);
         }
         flag1750b(6);
     }
@@ -1477,16 +1474,16 @@ final class HeroHandlers {
     /** 0xB2CA. */
     void state20() {
         bubba.gesture(bubba.gesture() + 1);
-        int delay = (byte) r8(0xb2f5 + s16(W));
+        int delay = (byte) r8(0xb2f5 + (short) m.heroWork.wordAt(0));
         if (delay > (byte) bubba.gesture()) {
             return;
         }
         bubba.gesture(0);
-        if (decrement(W) <= 0) {
+        if (decrement(0) <= 0) {
             endOfAction();
             return;
         }
-        if (r16(W) == 3) {
+        if (m.heroWork.wordAt(0) == 3) {
             flag1750b(5);
         }
         advance(2);
@@ -1500,19 +1497,19 @@ final class HeroHandlers {
 
     /** 0xB300: drowned / fallen. */
     private void drowned() {
-        w8(0x108e3, 0xec);
+        m.levelEnd.musicStep(0xec);
         sub = 0x30;
-        w16(W, 0x29);
+        m.heroWork.wordAt(0, 0x29);
         bubba.vy(0x10000);
-        w16(0x10a58, 0);
+        m.level.waterSpeedPx(0);
         dying();
     }
 
     /** 0xB31E: out of energy. */
     private void outOfEnergy() {
-        w8(0x108e3, 0xf8);
+        m.levelEnd.musicStep(0xf8);
         sub = 0;
-        w16(W, 0x19);
+        m.heroWork.wordAt(0, 0x19);
         bubba.vy(0);
         dying();
     }
@@ -1520,9 +1517,9 @@ final class HeroHandlers {
     /** 0xB330. */
     private void dying() {
         bubba.vx(0);
-        w16(0x10ac8, 0x1220);
-        if ((r8(0x8276) & 0x80) != 0) {
-            w8(0x108e2, 0xff);
+        m.status.face(0x1220);
+        if ((m.screen.music() & 0x80) != 0) {
+            m.levelEnd.musicFade(0xff);
             w16(0xb4c4 + 0x44, 0);
             w32(0x5a72, 0xb4c4);
         }
@@ -1545,7 +1542,7 @@ final class HeroHandlers {
             return;
         }
         if (sub == 0x10) {
-            w32(0x8264, 0);
+            m.screen.scroll(0);
             fade(0x4092, 0x999e);
         }
         if (sub < 0x2a) {
@@ -1555,21 +1552,21 @@ final class HeroHandlers {
             }
             return;
         }
-        if (s16(W) == 0x18 && r8(0x10abb) != 0) {
+        if ((short) m.heroWork.wordAt(0) == 0x18 && m.status.lastLife() != 0) {
             w16(0xb658 - 0x14e, 0);
             w32(0x5a6e, 0xb658);
-            if ((short) (r16(0x10a50) * 2) >= 0) {
-                w32(0x10a54, 0x27100000);
-                w16(0x10a58, 8);
+            if ((short) (m.level.waterPy() * 2) >= 0) {
+                m.level.waterGoal(0x27100000);
+                m.level.waterSpeedPx(8);
             }
         }
-        int t = decrement(W);
+        int t = decrement(0);
         if (t > 0) {
             return;
         }
         if (t < 0) {
             // 0xB4AC
-            if (r8(0x10abb) != 0) {
+            if (m.status.lastLife() != 0) {
                 lastLife();
                 return;
             }
@@ -1584,28 +1581,28 @@ final class HeroHandlers {
 
     /** 0xB3DC: restart from the last check point. */
     private void restart() {
-        int over = r8(0x10abb);
-        w8(0x10abc, over != 0 ? 0xff : 0);
+        int over = m.status.lastLife();
+        m.status.over(over != 0 ? 0xff : 0);
         if (over != 0) {
-            w16(0x10ac4, 0);
+            m.status.countdown(0);
             return;
         }
         clearScreens(m);         // 0x7956
         Respawn.checkPoint(m);   // 0xCAEA
-        w32(0x10ab6, 0x10006);
-        w8(0x10aba, 0);
+        m.status.energyChangeLong(0x10006);
+        m.status.dead(0);
         fade(0x41ca, 0x999e);
-        w8(0xbda1, 0);
-        w16(0xbda2, 0x19);
+        m.heroState.scriptJoystick(0);
+        m.heroState.scriptTime(0x19);
     }
 
     /** 0xB42E. */
     private void lastLife() {
-        w16(0x10ac4, 0);
-        if (r8(0x10ad5) == 0) {
+        m.status.countdown(0);
+        if (m.script.leave() == 0) {
             return;
         }
-        w8(0x10ad5, 0);
+        m.script.leave(0);
         sub = 0;
         bubba.state(0);
         setState(0x28);
@@ -1613,17 +1610,17 @@ final class HeroHandlers {
 
     /** 0xB44C: the end of the drowning (sub-state $30). */
     private void drownedEnd() {
-        if (r16(W) == 0x19) {
-            w32(0x8264, 0);
+        if (m.heroWork.wordAt(0) == 0x19) {
+            m.screen.scroll(0);
             fade(0x4092, 0x999e);
         }
-        if (r16(W) == 0x1a && r8(0x10abb) != 0) {
-            w32(0x10a54, 0x27100000);
-            w16(0x10a58, 8);
+        if (m.heroWork.wordAt(0) == 0x1a && m.status.lastLife() != 0) {
+            m.level.waterGoal(0x27100000);
+            m.level.waterSpeedPx(8);
             w16(0xb658 - 0x14e, 0);
             w32(0x5a6e, 0xb658);
         }
-        int t = decrement(W);
+        int t = decrement(0);
         if (t > 0) {
             return;
         }
@@ -1631,10 +1628,10 @@ final class HeroHandlers {
             lastLife();
             return;
         }
-        int over = r8(0x10abb);
-        w8(0x10abc, over != 0 ? 0xff : 0);
+        int over = m.status.lastLife();
+        m.status.over(over != 0 ? 0xff : 0);
         if (over != 0) {
-            w16(0x10ac4, 0);
+            m.status.countdown(0);
             return;
         }
         sub = 0x2e;
@@ -1645,14 +1642,14 @@ final class HeroHandlers {
 
     /** 0xA8E6 (from 0x9EFA, fire released): throw Stix; the caller runs the epilogue. */
     private void throwStix() {
-        w16(W + 0xc, r16(STATE));
+        m.heroWork.wordAt(0xc, m.heroState.state());
         if (climb()) {
             return;
         }
-        w16(W + 0x10, 3);
-        w16(W + 0xe, bubba.subState());
+        m.heroWork.wordAt(0x10, 3);
+        m.heroWork.wordAt(0xe, bubba.subState());
         int dx = 0, dy = 0, length = 0x7f;
-        int prev = r16(W + 0xc);
+        int prev = m.heroWork.wordAt(0xc);
         if (prev == 0xc) {
             bubba.vx(0);
             sub = 0x18;
@@ -1660,20 +1657,20 @@ final class HeroHandlers {
             return;
         }
         if (prev == 0x10) {
-            w16(W + 0x10, r16(W + 0x10) + 5);
+            m.heroWork.wordAt(0x10, m.heroWork.wordAt(0x10) + 5);
             sub = 0x1a;
         } else {
             dx = 8;
             dy = -0x4d;
             if (!onGround()) {
-                w16(W + 0x10, r16(W + 0x10) + 1);
+                m.heroWork.wordAt(0x10, m.heroWork.wordAt(0x10) + 1);
                 sub = 0x2a;
                 length = 3;
             } else {
                 sub = 8;
                 length = 2;
                 if (bubba.vx() == 0) {
-                    w16(W + 0x10, r16(W + 0x10) + 1);
+                    m.heroWork.wordAt(0x10, m.heroWork.wordAt(0x10) + 1);
                     sub = 0;
                     length = 2;
                 }
@@ -1682,35 +1679,35 @@ final class HeroHandlers {
         if (bubba.facingLeft() != 0) {
             dx = -dx - 0x2a;
         }
-        w16(W + 0x14, dx);
-        w16(W + 0x16, dy);
-        w16(W + 0x18, length);
+        m.heroWork.wordAt(0x14, dx);
+        m.heroWork.wordAt(0x16, dy);
+        m.heroWork.wordAt(0x18, length);
         setState(0xa);
     }
 
     /** 0xA970 (from 0x9EFA, fire held): hit with Stix; the caller runs the epilogue. */
     private void hitWithStix() {
-        w16(W + 0xc, r16(STATE));
+        m.heroWork.wordAt(0xc, m.heroState.state());
         if (climb()) {
             return;
         }
         int dx = 0x26, dy = -0x27;
-        w16(W + 0x10, 5);
-        w16(W + 0xe, bubba.subState());
-        int prev = r16(W + 0xc);
+        m.heroWork.wordAt(0x10, 5);
+        m.heroWork.wordAt(0xe, bubba.subState());
+        int prev = m.heroWork.wordAt(0xc);
         if (prev == 0xc) {
             sub = 0x10;
-            w16(W + 0x10, r16(W + 0x10) - 1);
+            m.heroWork.wordAt(0x10, m.heroWork.wordAt(0x10) - 1);
             bubba.vx(0);
             dx = 0x27;
             dy = -0x14;
         } else if (prev == 0x10) {
-            w16(W + 0x10, r16(W + 0x10) - 1);
+            m.heroWork.wordAt(0x10, m.heroWork.wordAt(0x10) - 1);
             sub = 0x18;
             dx = 0;
             dy = -0x48;
         } else if (!onGround()) {
-            w16(W + 0x10, r16(W + 0x10) - 1);
+            m.heroWork.wordAt(0x10, m.heroWork.wordAt(0x10) - 1);
             sub = 0x20;
             dx = 0x32;
             dy = -0x35;
@@ -1718,12 +1715,12 @@ final class HeroHandlers {
             sub = 0;
             if (bubba.vx() != 0) {
                 sub = 0xa;
-                w16(W + 0x10, r16(W + 0x10) - 2);
+                m.heroWork.wordAt(0x10, m.heroWork.wordAt(0x10) - 2);
                 sound(5, 0x8c);
             }
         }
-        w16(W + 0x12, dx);
-        w16(W + 0x14, dy);
+        m.heroWork.wordAt(0x12, dx);
+        m.heroWork.wordAt(0x14, dy);
         setState(8);
     }
 
@@ -1733,7 +1730,7 @@ final class HeroHandlers {
      * Returns true when it did (the caller's code is skipped).
      */
     private boolean climb() {
-        int prev = r16(W + 0xc);
+        int prev = m.heroWork.wordAt(0xc);
         if (prev == 0x10 || prev == 0xc) {
             return false;
         }
@@ -1784,12 +1781,12 @@ final class HeroHandlers {
             case 0xb0a4 -> climbStep(0x1a, 5);
             case 0xb1b6 -> {
                 markPoint(0x14, -0x14);
-                w16(W, 0xd);
+                m.heroWork.wordAt(0, 0xd);
                 setState(0x1e);
             }
             case 0xb1c6 -> {
                 markPoint(0x14, -4);
-                w16(W, 7);
+                m.heroWork.wordAt(0, 7);
                 setState(0x20);
             }
             case 0xb1d6 -> {
@@ -1819,21 +1816,21 @@ final class HeroHandlers {
         }
         int col = (short) (dx + bubba.px()) >> 4;
         int row = (short) (bubba.py() - 1) >> 4;
-        int width = r16(0x10a48);
+        int width = m.level.rowBytes();
         int offset = (row & 0xffff) * width;
         offset = sw(offset, offset + 2 * col); // add.w on the mulu long, used whole
-        int map = r32(0x10888), attrs = r32(0x10890);
+        int map = m.map.cells(), attrs = m.map.blocks();
         // the sub-state (d1) is the column offset when the action is not taken
         sub = (short) (2 * col);
         if (r16(attrs + r16(map + offset)) >= 0x800) {
-            if (r16(STATE) != 0xc) {
+            if (m.heroState.state() != 0xc) {
                 return;
             }
             sub = 0x18;
             plantStix(state, 0x11, -7, time, 4);
             return;
         }
-        if (r16(STATE) == 0xc) {
+        if (m.heroState.state() == 0xc) {
             return;
         }
         offset = sw(offset, offset - width);
@@ -1863,17 +1860,17 @@ final class HeroHandlers {
 
     /** 0xB14C: Stix planted at (dx, dy) from Bubba, action state, its timer and frame. */
     private void plantStix(int state, int dx, int dy, int time, int frame) {
-        w16(W + 2, r16(STATE));
-        w16(W + 0x12, dx);
-        w16(W + 0x14, dy);
+        m.heroWork.wordAt(2, m.heroState.state());
+        m.heroWork.wordAt(0x12, dx);
+        m.heroWork.wordAt(0x14, dy);
         if (facingLeft()) {
             dx = -dx;
         }
-        w16(W + 4, frame);
-        w8(W + 6, 0xff);
+        m.heroWork.wordAt(4, frame);
+        m.heroWork.byteAt(6, 0xff);
         stix.px(dx + bubba.px());
         stix.py(dy + bubba.py());
-        w16(W, time);
+        m.heroWork.wordAt(0, time);
         Actor obj = m.actor(r32(0x17506));
         if (obj.exists() && (state & 0xffff) != 0x1a) {
             stix.target(obj.address);
@@ -1900,9 +1897,9 @@ final class HeroHandlers {
         m.stix.boxY(0);
         m.stix.boxWidth(0x10);
         m.stix.boxHeight(8);
-        m.write32(0xbdd2, 0);
-        int dx = m.read16(0xbdb8); // movem.w $BDB8(pc) (shown $BDB6 by the disassembly)
-        int dy = m.read16(0xbdba);
+        m.stixBox.lastMoves(0);
+        int dx = m.heroWork.wordAt(0x12);
+        int dy = m.heroWork.wordAt(0x14);
         int frame = 4;
         int vx = 0xc0000, vy = 0;
         boolean left = (m.bubba.facingLeft() & 0x80) != 0;
@@ -1914,7 +1911,7 @@ final class HeroHandlers {
         }
         int speed = Stix.ADDRESS + 0x28;
         int spin = 8;
-        if (m.read16(0xbdb2) == 0x10) {
+        if (m.heroWork.wordAt(0xc) == 0x10) {
             frame = 0;
             vx = 0;
             vy = 0xfff40000;
@@ -1938,7 +1935,7 @@ final class HeroHandlers {
         m.stix.direction(frame);
         m.stix.vx(vx);
         m.stix.vy(vy);
-        m.write8(0xbdd7, state == 0 ? 0xff : 0);
+        m.stixBox.longBox(state == 0 ? 0xff : 0);
     }
 
     // ------------------------------------------------------------------ 0xF7FE: Stix hits
@@ -1950,8 +1947,8 @@ final class HeroHandlers {
      */
     static void stixHits(GameMemory m) {
         bubba.world.Bubba h = m.bubba;
-        int x0 = (short) (h.px() + m.read16(0xbdba) + h.pvx());
-        int y0 = (short) (h.py() + m.read16(0xbdbc));
+        int x0 = (short) (h.px() + m.heroWork.wordAt(0x14) + h.pvx());
+        int y0 = (short) (h.py() + m.heroWork.wordAt(0x16));
         int x1 = (short) (x0 + 0x2a);
         int y1 = (short) (y0 + 0x40);
         int n = m.read16(0x17514);
@@ -2065,18 +2062,18 @@ final class HeroHandlers {
         if (sub < 0x12) {
             return;
         }
-        if (r16(0x108b6) == 0 && r8(0x10aba) != 0) {
+        if (m.player.immortal() == 0 && m.status.dead() != 0) {
             outOfEnergy();
             return;
         }
         bubba.timer(8);
-        w16(0x10ac8, 0);
+        m.status.face(0);
         stand();
     }
 
     /** 0xBBC4: thrown in the air by an object ($1112E: held). */
     void state32() {
-        if (r8(0x1112e) != 0) {
+        if (m.contacts.guardActive() != 0) {
             advance(2);
             if (sub < 6) {
                 return;
@@ -2086,7 +2083,7 @@ final class HeroHandlers {
         }
         if (sub < 6) {
             sub = 6;
-            bubba.vx(s16(W + 0x12) >= 0 ? -0x80000 : 0x80000);
+            bubba.vx((short) m.heroWork.wordAt(0x12) >= 0 ? -0x80000 : 0x80000);
             bubba.vy(0xfff90000);
             bubba.gravity(0xe400);
             sound(3, 0);
@@ -2104,24 +2101,24 @@ final class HeroHandlers {
         }
         bubba.vx(0);
         bubba.timer(0);
-        if (r16(W + 0x10) == 0xc) {
-            w16(W + 0x10, 0);
+        if (m.heroWork.wordAt(0x10) == 0xc) {
+            m.heroWork.wordAt(0x10, 0);
         }
         afterHurt();
     }
 
     /** 0xBC3E: carried away (end of the level). */
     void state34() {
-        if (sub <= 6 && !(sub == 6 && r8(0x11138) == 0) && bubba.gestureCount() == 0) {
+        if (sub <= 6 && !(sub == 6 && m.contacts.swallowed() == 0) && bubba.gestureCount() == 0) {
             // a random sound among 3 (0xF7E2: the next of -1, 0, 1)
-            random(m);
-            int dir = HeroContacts.direction(s16(0xbd26), (short) m.read16(RND + 2));
-            w16(0xbd26, dir);
+            m.random.next();
+            int dir = HeroContacts.direction((short) m.joyDirection.get(), (short) m.random.word(1));
+            m.joyDirection.set(dir);
             sound(dir + 3, 0);
         }
         bubba.x(bubba.x() + bubba.vx());
         bubba.y(bubba.y() + bubba.vy());
-        if (r8(0x11138) == 0) {
+        if (m.contacts.swallowed() == 0) {
             if (!tick()) {
                 return;
             }
@@ -2137,8 +2134,8 @@ final class HeroHandlers {
             advance(2);
             return;
         }
-        if (r8(0x1112f) != 0) {
-            w8(0x1112f, 1);
+        if (m.contacts.caught() != 0) {
+            m.contacts.caught(1);
             return;
         }
         if (sub < 0x22) {
@@ -2153,8 +2150,8 @@ final class HeroHandlers {
         bubba.gravity(0xe400);
         bubba.climbSpeed(0x10000);
         bubba.timer(0);
-        w8(0x10aba, 0);
-        w16(0x10ac8, 0);
+        m.status.dead(0);
+        m.status.face(0);
         stand();
     }
 
@@ -2171,7 +2168,7 @@ final class HeroHandlers {
             action = 0xbd28;
             time = 0xe;
         } else if (sub > 0x1a) {
-            w8(0x10abc, 0xff);
+            m.status.over(0xff);
             return;
         } else if (sub == 0x1a) {
             action = 0xbd2c;
@@ -2185,9 +2182,9 @@ final class HeroHandlers {
 
     /** The scripted joystick: byte $BDA1 for {@code time} frames ($BDA2), the pending action, standing. */
     private void script(int joystick, int time, int action) {
-        w32(0xbdc6, action);
-        w8(0xbda1, joystick);
-        w16(0xbda2, time);
+        m.heroWork.pendingAction(action);
+        m.heroState.scriptJoystick(joystick);
+        m.heroState.scriptTime(time);
         stand();
     }
 
@@ -2196,9 +2193,9 @@ final class HeroHandlers {
     /** 0xB6FC (from 0x9EFA when +$1BA is set): teleport start; the caller runs the epilogue. */
     private void teleportStart() {
         sound(4, 0);
-        w8(0x10aca, 0);
-        w32(W, 0x60006);
-        w16(W + 4, 0);
+        m.status.teleport(0);
+        m.heroWork.longAt(0, 0x60006);
+        m.heroWork.wordAt(4, 0);
         bubba.gravity(0);
         bubba.climbSpeed(0);
         bubba.running(0);
@@ -2220,29 +2217,29 @@ final class HeroHandlers {
             teleportNext();
             return;
         }
-        w8(0xcac8, r8(0xcac8) & ~4);
-        if ((byte) (r8(0x10acb) - 2) >= 0) {
+        m.motion.attributesHigh(m.motion.attributesHigh() & ~4);
+        if ((byte) (m.status.teleportKind() - 2) >= 0) {
             teleportFade();
             return;
         }
-        if (r8(0x10acc) != 0) {
-            if (r8(W + 6) == 0) {
+        if (m.status.teleportHidden() != 0) {
+            if (m.heroWork.byteAt(6) == 0) {
                 return;
             }
-            w8(W + 6, 0);
+            m.heroWork.byteAt(6, 0);
             spawn(0x19);
             return;
         }
-        if (r8(W + 5) == 0) {
-            if (decrement(W) > 0) {
+        if (m.heroWork.byteAt(5) == 0) {
+            if (decrement(0) > 0) {
                 return;
             }
-            w8(0x10acc, 0xff);
-            w8(W + 5, 0xff);
-            w8(W + 6, 0xff);
+            m.status.teleportHidden(0xff);
+            m.heroWork.byteAt(5, 0xff);
+            m.heroWork.byteAt(6, 0xff);
             return;
         }
-        if (r8(0x10acd) == 0 && decrement(W + 2) > 0) {
+        if (m.status.teleportHeld() == 0 && decrement(2) > 0) {
             return;
         }
         teleportSound();
@@ -2266,9 +2263,9 @@ final class HeroHandlers {
             bubba.boxY(0xffc0);
             bubba.boxHeight(0x40);
             bubba.timer(0);
-            w8(0xbda1, 0);
-            if (r16(0xbda2) == 0) {
-                w16(0xbda2, 1);
+            m.heroState.scriptJoystick(0);
+            if (m.heroState.scriptTime() == 0) {
+                m.heroState.scriptTime(1);
             }
             stand();
             return;
@@ -2278,37 +2275,37 @@ final class HeroHandlers {
 
     /** 0xB7BE: fade out, then Bubba at the destination (+$1BE / +$1C0), objects reloaded, fade in. */
     private void teleportFade() {
-        if ((r8(W + 5) & 0x80) == 0) {
-            w8(0x10acc, 0xff);
-            w8(W + 5, 0xff);
-            w8(W + 6, 0xff);
-            fade((byte) r8(0x10acb) < 3 ? 0x407a : 0x4092, 0x9966);
+        if ((m.heroWork.byteAt(5) & 0x80) == 0) {
+            m.status.teleportHidden(0xff);
+            m.heroWork.byteAt(5, 0xff);
+            m.heroWork.byteAt(6, 0xff);
+            fade((byte) m.status.teleportKind() < 3 ? 0x407a : 0x4092, 0x9966);
             return;
         }
-        if (s16(0x42a8) > 0) {
+        if ((short) m.fade.steps() > 0) {
             return;
         }
-        if (r8(W + 6) == 0) {
+        if (m.heroWork.byteAt(6) == 0) {
             teleportSound();
             return;
         }
-        if (r8(0x10acb) == 3) {
-            w8(0x10abc, 0xff);
+        if (m.status.teleportKind() == 3) {
+            m.status.over(0xff);
             return;
         }
-        w8(W + 6, 0);
-        int x = swap(s16(0x10ace));
-        int y = swap(s16(0x10ad0));
+        m.heroWork.byteAt(6, 0);
+        int x = swap((short) m.status.teleportX());
+        int y = swap((short) m.status.teleportY());
         bubba.x(x);
         bubba.y(y);
-        w32(0xcada, x);
-        w32(0xcade, y);
+        m.motion.lastX(x);
+        m.motion.lastY(y);
         m.camera.x(x - 0x900000);
         m.camera.y(y - 0x900000);
-        w8(0x10aba, 0);
-        w8(0x10acc, 0);
+        m.status.dead(0);
+        m.status.teleportHidden(0);
         m.camera.vx(0);
-        w8(0x11139, 0xff);
+        m.contacts.reload(0xff);
         Respawn.loadObjects(m);  // 0x102C4
         fade(0x416c, 0x9966);
     }
@@ -2347,12 +2344,12 @@ final class HeroHandlers {
         int dx = (byte) r8(0xb952 + step);
         int dy = (byte) r8(0xb953 + step);
         bubba.px(bubba.px() + dx);
-        w16(0x1090e, r16(0x1090e) - dy);
+        m.cameraLimits.bubbaY(m.cameraLimits.bubbaY() - dy);
     }
 
     /** 0xB90C. */
     private void leaving() {
-        int flag = (byte) r8(0x10ad5);
+        int flag = (byte) m.script.leave();
         if (flag == 0) {
             climbOut();
             return;
@@ -2369,7 +2366,7 @@ final class HeroHandlers {
             return;
         }
         if (sub == 8) {
-            w16(W, 0x10);
+            m.heroWork.wordAt(0, 0x10);
             spawn(0x21);
         }
         if (sub < 0x10) {
@@ -2377,11 +2374,11 @@ final class HeroHandlers {
             climbOut();
             return;
         }
-        if (decrement(W) != 0) {
+        if (decrement(0) != 0) {
             climbOut();
             return;
         }
-        w8(0x10ad6, 0xff);
+        m.script.left(0xff);
     }
 
     /** 0xB966: jump of joy, then state 2A. */
@@ -2400,7 +2397,7 @@ final class HeroHandlers {
 
     /** 0xB976. */
     private void jumpForJoy() {
-        w16(W, 0);
+        m.heroWork.wordAt(0, 0);
         setState(0x2a);
     }
 
@@ -2409,12 +2406,12 @@ final class HeroHandlers {
         bubba.gesture(bubba.gesture() + 1);
         int delay = r8(0xba00 + ((sub & 0xffff) >>> 1));
         if (delay == 0) {
-            if (r8(0x10ad2) != 2) {
+            if (m.script.joyEnd() != 2) {
                 return;
             }
-            w8(0x10ad2, 0);
-            w8(0xbda1, 8);
-            w16(0xbda2, 8);
+            m.script.joyEnd(0);
+            m.heroState.scriptJoystick(8);
+            m.heroState.scriptTime(8);
             stand();
             return;
         }
@@ -2444,8 +2441,8 @@ final class HeroHandlers {
 
     /** 0xBA36: the pending action stored at $BDC6. */
     void state2c() {
-        int action = r32(0xbdc6);
-        w32(0xbdc6, 0);
+        int action = m.heroWork.pendingAction();
+        m.heroWork.pendingAction(0);
         switch (action) {
             case 0xb966 -> joyJump();
             case 0xbd28 -> { // moveq #$12, d1 / bra 0xBD2E
@@ -2463,7 +2460,7 @@ final class HeroHandlers {
     /** 0xBA46: balancing on an edge. */
     void state2e() {
         bubba.vx(0);
-        if ((r8(0xcad9) & 0x80) == 0) {
+        if ((m.motion.feetLow() & 0x80) == 0) {
             stand();
             return;
         }
@@ -2472,15 +2469,15 @@ final class HeroHandlers {
             return;
         }
         if (down()) {
-            if (r8(W + 2) == 0) {
-                w16(W, r16(W) + 1);
+            if (m.heroWork.byteAt(2) == 0) {
+                m.heroWork.wordAt(0, m.heroWork.wordAt(0) + 1);
                 sub = 0x22;
             }
             leanBack();
             return;
         }
         if (left() || right()) {
-            if (r8(W + 2) == 0) {
+            if (m.heroWork.byteAt(2) == 0) {
                 if (left() != facingLeft()) {
                     sub = 6;
                     turn();
@@ -2495,20 +2492,20 @@ final class HeroHandlers {
                 }
             }
             // 0xBAAE
-            w16(W, r16(W) + 2);
-            if (s16(W) >= 0x3c) {
+            m.heroWork.wordAt(0, m.heroWork.wordAt(0) + 2);
+            if ((short) m.heroWork.wordAt(0) >= 0x3c) {
                 wobble();
                 return;
             }
-            if (r8(W + 2) == 0) {
+            if (m.heroWork.byteAt(2) == 0) {
                 return;
             }
-            if (s16(W) <= -0x36) {
+            if ((short) m.heroWork.wordAt(0) <= -0x36) {
                 wobbling();
                 return;
             }
             sub = 2;
-            w16(W + 2, 0);
+            m.heroWork.wordAt(2, 0);
             box(-0x40);
             return;
         }
@@ -2517,17 +2514,17 @@ final class HeroHandlers {
 
     /** 0xBAFE. */
     private void leanBack() {
-        w16(W, r16(W) - 2);
-        if (s16(W) <= -0x3c) {
+        m.heroWork.wordAt(0, m.heroWork.wordAt(0) - 2);
+        if ((short) m.heroWork.wordAt(0) <= -0x3c) {
             wobble();
             return;
         }
-        if (r8(W + 2) != 0) {
-            if (s16(W) >= 0x36) {
+        if (m.heroWork.byteAt(2) != 0) {
+            if ((short) m.heroWork.wordAt(0) >= 0x36) {
                 wobbling();
                 return;
             }
-            w16(W + 2, 0);
+            m.heroWork.wordAt(2, 0);
         }
         if (down()) {
             box(-0x20);
@@ -2546,11 +2543,11 @@ final class HeroHandlers {
 
     /** 0xBB30. */
     private void wobble() {
-        if (r8(W + 2) != 0) {
+        if (m.heroWork.byteAt(2) != 0) {
             wobbling();
             return;
         }
-        w8(W + 2, 0xff);
+        m.heroWork.byteAt(2, 0xff);
         sub = 0xe;
         box(-0x40);
     }
@@ -2570,8 +2567,8 @@ final class HeroHandlers {
             return;
         }
         advance(-0xa);
-        w8(W + 3, r8(W + 3) + 1);
-        if ((byte) rounds > (byte) r8(W + 3)) {
+        m.heroWork.byteAt(3, m.heroWork.byteAt(3) + 1);
+        if ((byte) rounds > (byte) m.heroWork.byteAt(3)) {
             return;
         }
         sound(1, 0);

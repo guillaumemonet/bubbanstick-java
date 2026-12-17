@@ -23,8 +23,8 @@ final class MapCollision {
         int y0 = (short) (y + o.boxY());
         int x1 = (short) (x0 + o.boxWidth());
         int y1 = (short) (y0 + o.boxHeight());
-        int rowBytes = m.read16(0x10a48);
-        int map = m.read32(0x10888), table = m.read32(0x10890);
+        int rowBytes = m.level.rowBytes();
+        int map = m.map.cells(), table = m.map.blocks();
         int a0 = map + (short) ((short) (x0 & 0xfff0) >> 3)
                 + (int) ((long) (((short) y0 >> 4) & 0xffff) * rowBytes);
         if ((x1 & 15) != 0) {
@@ -53,7 +53,7 @@ final class MapCollision {
             d0 |= m.read16(table + m.read16(a0));
             a0 += 2;
         }
-        m.write16(0xcac8, d0);
+        m.motion.attributes(d0);
         return d0; // moveq #0,d0 then or.w
     }
 }

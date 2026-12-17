@@ -53,17 +53,17 @@ final class SetCode {
                 r.action(0x144ae, (m, o) -> o.varLong(o.vy()));
                 r.action(0x1457e, SetCode::stage3Timer);
                 r.action(0x137d0, (m, o) -> { // at the point $11142 / $11146 (y: top of the screen)
-                    o.px(m.read16(0x11142) + 0x90);
-                    o.py(m.read16(0x11146));
+                    o.px(m.contacts.cameraPx() + 0x90);
+                    o.py(m.contacts.cameraPy());
                 });
                 r.action(0x13616, SetCode::stage3RandomJump);
                 r.action(0x13a7a, (m, o) -> m.write8(0x12e9e, ~m.read8(0x12e9e)));
                 r.action(0x15816, (m, o) -> stage3ClearHits(m));
                 r.action(0x156de, SetCode::stage3RandomSpeed);
-                r.action(0x15454, (m, o) -> m.write32(0x10af2, o.address));
+                r.action(0x15454, (m, o) -> m.script.object(2, o.address));
                 r.action(0x12ea8, (m, o) -> { // Bubba held by the demo joystick for a frame
-                    m.write8(0xbda1, 0);
-                    m.write16(0xbda2, 1);
+                    m.heroState.scriptJoystick(0);
+                    m.heroState.scriptTime(1);
                 });
                 r.script(0x14218, (c, o, next) -> stage3Aim(c.ram, o));
                 r.action(0x142aa, (m, o) -> stixOn(m, o, true));
@@ -71,7 +71,7 @@ final class SetCode {
             case "4" -> {
                 r.start(0x12566, SetCode::stage4Start);
                 r.start(0x12540, m -> {
-                    m.write32(0x10ad4, 0x03060700);
+                    m.script.clock(0x03060700);
                     checkCode(m, 0x14720, 0xb043b4fc);
                 });
                 r.block(0x12586, (m, entryEnd) -> {
@@ -95,8 +95,8 @@ final class SetCode {
                 r.block(0x129ee, (m, entryEnd) -> stage5Callback(m, entryEnd));
                 r.particle(0x12622, (m, p) -> m.write32(0x12d5e, 0));
                 r.action(0x12fcc, (m, o) -> {
-                    m.write32(0x1112a, o.address);
-                    m.write8(0x1112e, 0xff);
+                    m.contacts.guard(o.address);
+                    m.contacts.guardActive(0xff);
                 });
                 r.action(0x1316c, (m, o) -> stixOn(m, o, false));
                 r.action(0x1315e, (m, o) -> { // at Stix's position
@@ -182,24 +182,24 @@ final class SetCode {
     /** Stages 2 and 3 natives ($15F40 / $15836): the script a4 - 1 unless the checksum matches. */
     private static int scriptAfterCheck(NativeContext c, Actor o, int next) {
         GameMemory m = c.ram;
-        return m.read32(m.read32(0x1113a) + 0x4098) == 0x38891291 ? next : next - 1;
+        return m.read32(m.contacts.protection() + 0x4098) == 0x38891291 ? next : next - 1;
     }
 
     // ------------------------------------------------------------------ stage 1
 
     /** One step of the game's generator at $10894 as four words (movem.w / eor / ror / add). */
     private static void randomWords(GameMemory m) {
-        int d2 = m.read16(RND), d3 = m.read16(RND + 2), d4 = m.read16(RND + 4), d5 = m.read16(RND + 6);
+        int d2 = m.random.word(0), d3 = m.random.word(1), d4 = m.random.word(2), d5 = m.random.word(3);
         d3 ^= d2;
         d4 ^= d3;
         d5 ^= d4;
         d5 = ((d5 >>> 1) | (d5 << 15)) & 0xffff;
         d2 ^= d5;
         d4 = (d4 + d2) & 0xffff;
-        m.write16(RND, d2);
-        m.write16(RND + 2, d3);
-        m.write16(RND + 4, d4);
-        m.write16(RND + 6, d5);
+        m.random.word(0, d2);
+        m.random.word(1, d3);
+        m.random.word(2, d4);
+        m.random.word(3, d5);
     }
 
     /** Stage 1: the frame lists of the lights, and the size of each when there are 16. */
@@ -221,12 +221,12 @@ final class SetCode {
             m.write16(entryEnd - 0x16, lightsTogether(m));
             ObjectLoop.effect(m, m.bubba, 0x8c);
         } else {
-            int first = m.read8(RND) + 0x100;
+            int first = m.random.byteAt(0) + 0x100;
             m.write16(entryEnd - 0x16, first);
             lightsApart(m, (short) (first - 8));
         }
         // $11DEE: the 16 animations
-        int graphics = m.read32(0x1088c);
+        int graphics = m.map.graphics();
         for (int i = 0; i < 16; i++) {
             int source = graphics + 0x10000 + i * 0x180;
             int dest = graphics + m.read16(LIGHT_BLOCKS + 2 * i);
@@ -243,9 +243,9 @@ final class SetCode {
      */
     private static int lightsTogether(GameMemory m) {
         randomWords(m);
-        int rnd = RND;
-        int row = 3 - (m.read8(rnd++) & 1); // rows left
-        int perRow = (m.read8(rnd++) & 1) + 1; // repetitions of the 3 frames, less 1
+        int rnd = 0;
+        int row = 3 - (m.random.byteAt(rnd++) & 1); // rows left
+        int perRow = (m.random.byteAt(rnd++) & 1) + 1; // repetitions of the 3 frames, less 1
         int total = 0;
         int duration = 4;
         int out = LIGHT_FRAMES;
@@ -253,7 +253,7 @@ final class SetCode {
         for (; row >= 0; row--) {
             int count = perRow;
             if (row == 0) {
-                perRow = m.read8(rnd++) & 3;
+                perRow = m.random.byteAt(rnd++) & 3;
                 count += perRow;
                 lastRow = out;
             }
@@ -282,12 +282,12 @@ final class SetCode {
     private static void lightsApart(GameMemory m, int length) {
         for (int block = 0; block < 16; block++) {
             randomWords(m);
-            int rnd = RND;
+            int rnd = 0;
             int left = length;
             int out = LIGHT_FRAMES + block * LIGHT_LIST;
             m.write8(out++, 0);
             for (int i = 0; i < 7; i++) {
-                int duration = (m.read8(rnd++) & 0x7f) + 8;
+                int duration = (m.random.byteAt(rnd++) & 0x7f) + 8;
                 left -= duration + 0xc;
                 if (left < 0) {
                     break;
@@ -304,10 +304,10 @@ final class SetCode {
 
     /** Stage 1, $11CAA: level start; the lights callback ($11CE0) started, first delay $32. */
     static void stage1Start(GameMemory m) {
-        if (m.read8(0x10a42) != 0) {
+        if (m.level.sectionHigh() != 0) {
             stage1SecondPart(m);
         }
-        m.write16(0x10ac4, 0x19);
+        m.status.countdown(0x19);
         m.write8(0x11e3a, 0);
         startCallback(m, 0x11ce0, 0, 0x32);
     }
@@ -321,7 +321,7 @@ final class SetCode {
 
     /** Attribute bit 1 (solid) of the block at {@code offset} in the block table $10890. */
     private static void setSolid(GameMemory m, int offset) {
-        int table = m.read32(0x10890);
+        int table = m.map.blocks();
         m.write16(table + offset, m.read16(table + offset) | 2);
     }
 
@@ -333,22 +333,22 @@ final class SetCode {
      */
     static void stage2Callback(GameMemory m, int entryEnd) {
         m.write16(entryEnd - 0x10, 0);
-        if (m.read8(0x10ad9) == 0) {
+        if (m.script.switched() == 0) {
             return;
         }
-        m.write8(0x10ad9, 0);
-        m.write8(0x10ad8, 0);
-        m.write16(0x10a42, ~m.read16(0x10a42));
+        m.script.switched(0);
+        m.script.choice(0);
+        m.level.section(~m.level.section());
         int kept = m.read8(0x12c57);
         stage2MapHalf(m);
         m.write8(0x12c57, kept);
-        m.write8(0x11139, 0);
+        m.contacts.reload(0);
         Respawn.loadObjects(m);
     }
 
     /**
      * Stage 2, $1258C: the map half chosen by $10A42 ($10888 = $10B0C or $10B10), the sound
-     * filter (when the driver's flag +$6AE is set), then the copy protection check.
+     * filter (when the music is on), then the copy protection check.
      */
     static void stage2MapHalf(GameMemory m) {
         int a = 0x12c55;
@@ -359,22 +359,22 @@ final class SetCode {
         for (int i = 0; i < 9; i++) {
             m.write8(a++, 0);
         }
-        m.write8(0x108e2, 0);
-        boolean second = (short) m.read16(0x10a42) >= 0;
+        m.levelEnd.musicFade(0);
+        boolean second = (short) m.level.section() >= 0;
         int filter = second ? 2 : 0;
         int period = second ? 0x100 : 0x80;
-        if ((m.read8(m.read32(0x108ea) + 0x6ae) & 0x80) != 0) {
-            m.write16(0x108e2 + 2, period);
+        if ((m.screen.music() & 0x80) != 0) {
+            m.levelEnd.musicPeriod(period);
             m.write8(0xbfe001, m.read8(0xbfe001) & 0xfd); // CIA: audio filter
             m.write8(0xbfe001, m.read8(0xbfe001) | filter);
         }
-        m.write32(0x10888, m.read32(second ? 0x10b10 : 0x10b0c));
+        m.map.cells(second ? m.clock.secondMap() : m.clock.firstMap());
         checkCode(m, 0x15f40, 0xb043cf1c);
     }
 
     /** Stage 2, $12612: level start; callback $12C12 started (destination the map + $2148). */
     static void stage2Start(GameMemory m) {
-        if (m.read8(0x108e8) == 0) {
+        if (m.levelEnd.again() == 0) {
             m.write32(0x12c4a, 0xffffffff);
             for (int i = 0; i < 6; i++) {
                 m.write8(0x12c4e + i, 0);
@@ -382,9 +382,9 @@ final class SetCode {
         }
         m.cameraLimits.maxY(m.cameraLimits.maxY() - 0x1e00000);
         m.camera.bubbaMaxY(m.camera.bubbaMaxY() - 0x1e00000);
-        int map = m.read32(0x10888);
-        m.write32(0x10b0c, map);
-        m.write32(0x10b10, map + 0x2148);
+        int map = m.map.cells();
+        m.clock.firstMap(map);
+        m.clock.secondMap(map + 0x2148);
         startCallback(m, 0x12c12, map + 0x2148, 1);
     }
 
@@ -455,7 +455,7 @@ final class SetCode {
 
     /** Stage 3, $11376: level start; callback $12D26 started. */
     static void stage3LevelStart(GameMemory m) {
-        m.write16(0x10ac4, 0x19);
+        m.status.countdown(0x19);
         m.cameraLimits.minPx(0x10);
         startCallback(m, 0x12d26, 0, 1);
     }
@@ -473,7 +473,7 @@ final class SetCode {
     private static void stage3Lava(GameMemory m, int entryEnd) {
         m.write16(entryEnd - 0x16, 1);
         m.write16(entryEnd - 0x10, 0);
-        int level = m.read32(0x10aea);
+        int level = m.script.object(0);
         if (level != 0) {
             lavaBlocks(m, m.actor(level).py() & 7);
         }
@@ -488,8 +488,8 @@ final class SetCode {
 
     /** The graphics of the 3 lava blocks $10DD0, {@code line} lines down. */
     private static void lavaBlocks(GameMemory m, int line) {
-        int graphics = m.read32(0x1088c) + 0xdd80 + (line << 7);
-        int table = m.read32(0x10890) + 2 + (short) (m.read16(0x10a64) & 0xfffc);
+        int graphics = m.map.graphics() + 0xdd80 + (line << 7);
+        int table = m.map.blocks() + 2 + (short) (m.level.blockPhase() & 0xfffc);
         m.write32(table + m.read16(0x10dd2), graphics);
         m.write32(table + m.read16(0x10dd0), graphics + 0x400);
         m.write32(table + m.read16(0x10dd4), graphics + 0x800);
@@ -505,8 +505,8 @@ final class SetCode {
         m.write16(SHAKE_STEP + 2, side);
         int y = (side & 0x8000) != 0 ? 1 : 0;
         m.cameraLimits.shakeY(y);
-        m.write16(0x1090e, -y);
-        m.write8(0x108c2, 0xff);
+        m.cameraLimits.bubbaY(-y);
+        m.heroPicture.frameHigh(0xff);
     }
 
     /**
@@ -515,7 +515,7 @@ final class SetCode {
      * the volume goes down, then the sound ends.
      */
     private static void rumble(GameMemory m, int shaking) {
-        int channel = m.read32(0x108ea) + 0x7ba, chip = 0xdff096; // period $DFF0A6, volume $DFF0A8
+        int channel = m.levelEnd.soundDriver() + 0x7ba, chip = 0xdff096; // period $DFF0A6, volume $DFF0A8
         int left = 4;
         do {
             if (left-- == 0) {
@@ -594,7 +594,7 @@ final class SetCode {
             }
         }
         random(m);
-        obj.var1Byte((m.read32(RND) & 0xf) + 0x10);
+        obj.var1Byte((m.random.first() & 0xf) + 0x10);
         if ((byte) obj.var2Byte() > 0) {
             obj.var2Byte(0);
             return;
@@ -615,7 +615,7 @@ final class SetCode {
      */
     static void stage3RandomJump(GameMemory m, Actor obj) {
         int r0 = random(m);
-        int r1 = m.read32(RND);
+        int r1 = m.random.first();
         int vx = r1 & obj.var();
         if ((short) r0 < 0) {
             vx = -vx;
@@ -641,7 +641,7 @@ final class SetCode {
     /** $156DE: random speed: vx = (random & $1F) - $10, vy = random & $F. */
     static void stage3RandomSpeed(GameMemory m, Actor obj) {
         int r0 = random(m);
-        int r1 = m.read32(RND);
+        int r1 = m.random.first();
         obj.pvx((byte) ((r1 & 0x1f) - 0x10));
         obj.pvy(r0 & 0xf);
     }
@@ -688,7 +688,7 @@ final class SetCode {
      * cleared, sound $43); otherwise +$40 = 0. Then the motion $146E2, no callback.
      */
     static void stage4Surface(GameMemory m, int particle) {
-        int depth = (short) (m.read16(0x10a5e) - m.read16(particle + 0x3c) + 8);
+        int depth = (short) (m.level.surfacePy() - m.read16(particle + 0x3c) + 8);
         if (depth < 0) {
             if (m.read8(particle + 0x42) == 0) {
                 m.write8(particle + 0x42, 0xff);
@@ -724,9 +724,9 @@ final class SetCode {
         if ((byte) m.read8(wait) > 0) {
             m.write8(wait, m.read8(wait) - 1);
         }
-        int current = (byte) m.read8(0x10a5c);
+        int current = (byte) m.level.waterMove();
         // the driver's channel already playing one of them: mark -2 = up, below = down
-        int channel = m.read32(0x108ea) + 0x7ba, chip = 0xdff098;
+        int channel = m.levelEnd.soundDriver() + 0x7ba, chip = 0xdff098;
         for (int i = 0; i < 4; i++) {
             channel += 0xe;
             chip += 0x10;
@@ -750,7 +750,7 @@ final class SetCode {
     /** The offset in the map $10888 of the cell under the object (as the original computes it: mulu, then a word add). */
     private static int cellOffset(GameMemory m, Actor obj) {
         int row = ((short) obj.py() >> 4) & 0xffff;
-        int product = row * m.read16(0x10a48); // mulu.w
+        int product = row * m.level.rowBytes(); // mulu.w
         int column = (((short) obj.px() >> 4) * 2) & 0xffff;
         return sw(product, product + column);
     }
@@ -764,8 +764,8 @@ final class SetCode {
             return;
         }
         int cell = cellOffset(m, obj);
-        int block = m.read16(m.read32(0x10888) + cell);
-        int attributes = 0x31 & m.read16(m.read32(0x10890) + sw(cell, block));
+        int block = m.read16(m.map.cells() + cell);
+        int attributes = 0x31 & m.read16(m.map.blocks() + sw(cell, block));
         obj.mark6c(attributes != 0 ? 0xff : 0);
     }
 
@@ -785,7 +785,7 @@ final class SetCode {
 
     /** Stage 5, $12386: level start; callback $129EE started. */
     static void stage5Start(GameMemory m) {
-        if (m.read8(0x10a43) != 0) {
+        if (m.level.sectionLow() != 0) {
             stage5SecondPart(m);
         }
         stage5Water(m);
@@ -801,17 +801,16 @@ final class SetCode {
 
     /** Stage 5, $137F8: the water level ($10A62) saved and cleared. */
     static void stage5Water(GameMemory m) {
-        int level = 0x10a62;
-        m.write16(level + 0x22f6, m.read16(level));
-        m.write16(level, 0);
-        m.write32(level + 0x22f8, m.read32(0x1089c));
-        m.write32(level - 0x1c6, 0);
+        m.write16(0x12d58, m.level.blockStep());
+        m.level.blockStep(0);
+        m.write32(0x12d5a, m.slideSpeed.get());
+        m.slideSpeed.set(0);
     }
 
     /** Stage 5, $129A2: graphics pointers of 16 + 4 * 8 blocks from the list $1290C. */
     static void stage5Blocks(GameMemory m) {
-        int table = m.read32(0x10890);
-        int graphics = m.read32(0x1088c);
+        int table = m.map.blocks();
+        int graphics = m.map.graphics();
         int list = 0x1290c;
         int dst = table + 2 + m.read16(0x10e4c);
         for (int i = 0; i < 16; i++) {
@@ -833,27 +832,26 @@ final class SetCode {
 
     /** Stage 5, $123AA: respawn: the work bytes, the block pointers, the palette, the check. */
     static void stage5Respawn(GameMemory m) {
-        m.cameraLimits.minX(m.read32(0x1114a));
-        m.cameraLimits.maxX(m.read32(0x1114e));
-        int base = 0x10a66;
-        m.write8(base, 0);
-        m.write8(base + 0x22ec, 0);
-        m.write8(base + 0x22ef, 0);
-        m.write8(base + 0x22ee, 0);
-        m.write8(base + 0x22ed, 0);
-        m.write8(base + 0x22f1, 0);
-        m.write32(base + 0x22f8, 0);
+        m.cameraLimits.minX(m.contacts.minX());
+        m.cameraLimits.maxX(m.contacts.maxX());
+        m.level.checked(0);
+        m.write8(0x12d52, 0);
+        m.write8(0x12d55, 0);
+        m.write8(0x12d54, 0);
+        m.write8(0x12d53, 0);
+        m.write8(0x12d57, 0);
+        m.write32(0x12d5e, 0);
         stage5Blocks(m);
-        int colours = m.read32(0x1113e);
+        int colours = m.contacts.colours();
         m.write16(colours + 8, 0x704);
         m.write16(colours + 0xa, 0x806);
         m.write16(colours + 0x10, 0x900);
         m.write16(colours + 0x16, 0xa60);
         checkCode(m, 0x16df2, 0xb043dda2);
         // 0x1380E
-        m.write16(0x10a60, 0x40);
-        m.write16(0x10a62, m.read16(0x12d58));
-        m.write32(0x10a62 - 0x1c6, m.read32(0x12d5a));
+        m.level.blockRange(0x40);
+        m.level.blockStep(m.read16(0x12d58));
+        m.slideSpeed.set(m.read32(0x12d5a));
     }
 
     /**
@@ -863,7 +861,7 @@ final class SetCode {
      * renderer ({@link GameMemory#blockGfx}), like the block animations.
      */
     private static void blockCopy(GameMemory m, int src, int back, int bltsize) {
-        int from = m.read32(0x1088c) + src;
+        int from = m.map.graphics() + src;
         BlockAnims.blit(m, from, from - back, bltsize);
     }
 
@@ -879,8 +877,8 @@ final class SetCode {
      */
     private static void stage5Sequence(GameMemory m) {
         if ((byte) m.read8(0x12d52) > 0) {
-            m.write32(0x10a60, 0);
-            m.write16(0x10a64, 0);
+            m.level.blockFrames(0);
+            m.level.blockPhase(0);
             m.write8(0x12d52, 0xff);
             m.write32(CHOSEN, 0);
             startSequence(m, 0x12bfe);
@@ -967,7 +965,7 @@ final class SetCode {
         m.write32(SEQUENCE, script);
         m.write8(SEQUENCE_DELAY, m.read8(script + 1));
         random(m);
-        m.write16(WAIT, (m.read32(RND) & 0x3f) + 0x28);
+        m.write16(WAIT, (m.random.first() & 0x3f) + 0x28);
         runSequence(m);
     }
 
@@ -983,9 +981,9 @@ final class SetCode {
             }
             p += 2;
             for (int i = 0; i <= count; i++) {
-                int graphics = m.read32(0x1088c) + 2 * m.read16(p);
+                int graphics = m.map.graphics() + 2 * m.read16(p);
                 int block = m.read16(0x10b20 + (short) m.read16(p + 2));
-                m.write32(m.read32(0x10890) + 2 + block, graphics);
+                m.write32(m.map.blocks() + 2 + block, graphics);
                 p += 4;
             }
             int delay = (byte) (m.read8(SEQUENCE_DELAY) - 1);

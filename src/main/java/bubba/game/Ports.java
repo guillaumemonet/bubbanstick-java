@@ -55,7 +55,7 @@ public final class Ports {
     private static void handler(int addr) {
         PORTS.put(addr, c -> {
             c.d[1] = HeroHandlers.handle(c.mem, addr, c.d[0], c.d[1]) & 0xffff;
-            c.a[0] = HeroHandlers.WORK;
+            c.a[0] = bubba.world.HeroWork.ADDRESS;
             c.a[1] = Bubba.ADDRESS;
         });
     }
@@ -66,7 +66,7 @@ public final class Ports {
 
     /** An entry of 0x9EFA that ends through the epilogue itself (it pushed 0x9FD8). */
     private static void ending(int addr, Ending body) {
-        PORTS.put(addr, c -> HeroStates.epilogue(c.mem, HeroHandlers.STATE, body.run(c.mem, c.d[0], c.d[1])));
+        PORTS.put(addr, c -> HeroStates.epilogue(c.mem, body.run(c.mem, c.d[0], c.d[1])));
     }
 
     private static int low(int reg, int word) {
@@ -144,7 +144,7 @@ public final class Ports {
         ending(0xa970, HeroHandlers::hitWithStix);
         ending(0xb6fc, HeroHandlers::teleportStart);
         // a1 = Bubba, a0 = the work area (state word at -2), d1 = sub-state
-        PORTS.put(0x9fd8, c -> HeroStates.epilogue(c.mem, c.a[0] - 2, c.d[1]));
+        PORTS.put(0x9fd8, c -> HeroStates.epilogue(c.mem, c.d[1]));
         PORTS.put(0xbdea, c -> HeroHandlers.releaseStix(c.mem, c.d[7])); // d7 = Stix's new state
         plain(0xf7fe, HeroHandlers::stixHits);
         PORTS.put(0xd850, result(c -> { // d6 = kind

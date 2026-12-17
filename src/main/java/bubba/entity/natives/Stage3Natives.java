@@ -21,8 +21,8 @@ final class Stage3Natives {
     private static final int STATES = 0x12e95;
 
     static void register(Map<Integer, NativeRoutine> r) {
-        r.put(0x4a9a, (c, o, a4) -> copyMotionTo(c, o, a4, 0x10aee));
-        r.put(0x4d0e, (c, o, a4) -> copyMotionTo(c, o, a4, 0x10af2));
+        r.put(0x4a9a, (c, o, a4) -> copyMotionTo(c, o, a4, 1));
+        r.put(0x4d0e, (c, o, a4) -> copyMotionTo(c, o, a4, 2));
         r.put(0x22b2, Stage3Natives::walkerWatch);
         r.put(0x14726 - SET, Stage3Natives::turnOnWall);
         r.put(0x15834 - SET, (c, o, a4) -> a4); // $15834: rts
@@ -42,20 +42,20 @@ final class Stage3Natives {
         });
         r.put(0x36f2, Stage3Natives::sinkStep);
         r.put(0x3748, (c, o, a4) -> {
-            o.behaviourReturn(0x10ad9); // $3748: +$50 = pointer to the flag byte $10AD9
+            o.behaviourReturn(SWITCHED); // $3748: +$50 = pointer to the flag byte $10AD9
             return a4;
         });
         r.put(0x37d8, (c, o, a4) -> {
-            o.varByte(c.ram.read8(o.behaviourReturn())); // $37D8: $44 = (+$50).b
+            o.varByte(flag(c.ram, o.behaviourReturn())); // $37D8: $44 = (+$50).b
             return a4;
         });
         r.put(0x37e2, (c, o, a4) -> {
-            c.ram.write8(o.behaviourReturn(), 0); // $37E2: clr.b (+$50)
+            flag(c.ram, o.behaviourReturn(), 0); // $37E2: clr.b (+$50)
             return a4;
         });
         r.put(0x37ea, Stage3Natives::flagCount);
         r.put(0x407e, (c, o, a4) -> {
-            c.ram.write32(0x10aea, o.address); // $407E: register this object at $10AEA
+            c.ram.script.object(0, o.address); // $407E: register this object at $10AEA
             return a4;
         });
         r.put(0x413e, Stage3Natives::liftToFloor);
@@ -74,11 +74,11 @@ final class Stage3Natives {
             return a4;
         });
         r.put(0x4918, (c, o, a4) -> {
-            o.varByte((c.ram.read16(0x10b0a) & 0x3f) != 0 ? 0xff : 0); // $4918: sne
+            o.varByte((c.ram.clock.frames() & 0x3f) != 0 ? 0xff : 0); // $4918: sne
             return a4;
         });
         r.put(0x496c, (c, o, a4) -> {
-            o.varByte((c.ram.read16(0x10b0a) & 0x7f) != 0x1e ? 0xff : 0); // $496C: sne
+            o.varByte((c.ram.clock.frames() & 0x7f) != 0x1e ? 0xff : 0); // $496C: sne
             return a4;
         });
         r.put(0x4f0e, (c, o, a4) -> {
@@ -136,12 +136,12 @@ final class Stage3Natives {
         }
         GameMemory m = c.ram;
         int d0 = (short) (face << 2);
-        int rowBytes = m.read16(0x10a48);
+        int rowBytes = m.level.rowBytes();
         int mul = (((short) (o.py() - 1) >> 4) & 0xffff) * rowBytes;
         int d1 = (mul & 0xffff0000) | ((mul + 2 * ((short) o.px() >> 4)) & 0xffff);
         int hi = d1 & 0xffff0000;
-        int a0 = m.read32(0x10888) + d1;
-        int a1 = m.read32(0x10890);
+        int a0 = m.map.cells() + d1;
+        int a1 = m.map.blocks();
         int a2 = a0;
         a0 += (short) rowBytes;
         if ((m.read8(a1 + (hi | m.read16(a0)) + 1) & 4) != 0) { // special block below
@@ -187,7 +187,7 @@ final class Stage3Natives {
      */
     static int bobInit(NativeContext c, Actor o, int a4) {
         o.var(o.py() - 0x60);
-        int d0 = (c.ram.read16(0x10b0a) % 0x60) & 0xfffe;
+        int d0 = (c.ram.clock.frames() % 0x60) & 0xfffe;
         d0 = (short) (d0 * 2 + o.var2());
         if (d0 >= 0xc0) {
             d0 -= 0xc0;
@@ -271,7 +271,7 @@ final class Stage3Natives {
     /** $2F74: random offsets: +$44 / +$46 = top nibble of each RNG word, signed (-8..7). */
     static int randomOffsets(NativeContext c, Actor o, int a4) {
         int d0 = c.random();
-        int d1 = c.ram.read32(0x10894);
+        int d1 = c.ram.random.first();
         o.var((short) (d1 & 0xf000) >> 12);
         o.var2((short) (d0 & 0xf000) >> 12);
         return a4;
@@ -350,10 +350,10 @@ final class Stage3Natives {
     /** $37EA: +$44 = (+$50).b; increment it while negative, except the flag at $12E9D. */
     static int flagCount(NativeContext c, Actor o, int a4) {
         int a0 = o.behaviourReturn();
-        int b = c.ram.read8(a0);
+        int b = flag(c.ram, a0);
         o.varByte(b);
         if ((b & 0x80) != 0 && a0 != 0x12e9d) {
-            c.ram.write8(a0, b + 1);
+            flag(c.ram, a0, b + 1);
         }
         return a4;
     }
@@ -365,7 +365,7 @@ final class Stage3Natives {
      */
     static int liftToFloor(NativeContext c, Actor o, int a4) {
         GameMemory m = c.ram;
-        int d0 = m.read16(0x10adc);
+        int d0 = m.script.count();
         int best = 0xffff, d3 = 0;
         for (int i = 0; i < 6; i++) { // $41E8
             int t = m.read16(SET + 0x41d0 + 2 * i);
@@ -380,7 +380,7 @@ final class Stage3Natives {
         }
         d3 = (short) (d3 - o.py());
         if (d3 == 0) { // $4186
-            o.varByte((short) (m.read16(0x10ada) - o.px()) < 0 ? 0xff : 0);
+            o.varByte((short) (m.script.step() - o.px()) < 0 ? 0xff : 0);
             return SET + 0x40b8;
         }
         a4 = SET + 0x40ac;
@@ -424,8 +424,8 @@ final class Stage3Natives {
      * $4A9A / $4D0E: copy this object's x (long +$02) and x velocity (long +$28) into the object
      * whose structure pointer is the long at $10AEE / $10AF2 (movea.l / move.l / move.l).
      */
-    static int copyMotionTo(NativeContext c, Actor o, int a4, int pointer) {
-        Actor other = c.ram.actor(c.ram.read32(pointer));
+    static int copyMotionTo(NativeContext c, Actor o, int a4, int index) {
+        Actor other = c.ram.actor(c.ram.script.object(index));
         other.x(o.x());
         other.vx(o.vx());
         return a4;
@@ -446,5 +446,21 @@ final class Stage3Natives {
         o.facing(-o.facing());
         o.spriteBase(o.spriteBase() ^ 0x8000);
         return a4;
+    }
+
+    /** The address that stands for the flag {@link bubba.world.ScriptVariables#switched}. */
+    private static final int SWITCHED = 0x10ad9;
+
+    /** The flag an object points to with +$50: that of the script variables, or a byte of the level. */
+    private static int flag(GameMemory m, int address) {
+        return address == SWITCHED ? m.script.switched() : m.read8(address);
+    }
+
+    private static void flag(GameMemory m, int address, int v) {
+        if (address == SWITCHED) {
+            m.script.switched(v);
+        } else {
+            m.write8(address, v);
+        }
     }
 }
